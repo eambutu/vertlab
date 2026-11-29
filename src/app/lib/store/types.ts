@@ -23,6 +23,21 @@ export interface Clip {
    */
   videoStatus: "ready" | "queued" | "uploading" | "retrying" | "failed";
   uploadPercent?: number;
+  /** Set on clips in the showcase; library clips leave it out. */
+  collection?: "showcase";
+  /** Showcase only: your own jump, or someone else's kept as a reference. */
+  showcaseKind?: ShowcaseKind;
+  /** Showcase only: whose jump a reference is. */
+  credit?: string;
+  /** Showcase only: the library clip it was copied from, while that still exists. */
+  sourceClipId?: string;
+}
+
+export type ShowcaseKind = "mine" | "reference";
+
+export interface ShowcaseOptions {
+  kind: ShowcaseKind;
+  credit?: string;
 }
 
 export type ClipPatch = Partial<
@@ -37,6 +52,8 @@ export type ClipPatch = Partial<
     | "summary"
     | "starred"
     | "poster"
+    | "showcaseKind"
+    | "credit"
   >
 >;
 
@@ -99,6 +116,13 @@ export interface ClipStore {
   createClip(file: File): Promise<Clip>;
   updateClip(id: string, patch: ClipPatch): Promise<void>;
   deleteClip(id: string): Promise<void>;
+  /**
+   * Copies an analyzed clip, video included, into the showcase. The copy is
+   * independent: deleting the original leaves it in place.
+   */
+  copyToShowcase(id: string, options: ShowcaseOptions): Promise<Clip>;
+  /** Showcase clips, newest first. */
+  listShowcase(): Promise<Clip[]>;
   /**
    * Re-sends a clip's video after a failed upload, using `file` or the copy
    * this device still holds. False when there's no copy and no `file`.

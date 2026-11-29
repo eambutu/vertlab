@@ -9,6 +9,7 @@ import {
 } from "./components/settings/settings-page";
 import { SharedPage } from "./components/viewer/shared-page";
 import { RequireAuth } from "./components/auth/require-auth";
+import { ShowcasePage } from "./components/showcase/showcase-page";
 
 // Labs: suggested-keyframes accuracy test (only loaded when visited).
 const KeyframeAccuracyPage = lazy(
@@ -22,6 +23,7 @@ export default function App() {
         <Routes>
           <Route path="/" element={<RequireAuth><Library /></RequireAuth>} />
           <Route path="/clip/:id" element={<RequireAuth><ClipPage /></RequireAuth>} />
+          <Route path="/showcase" element={<RequireAuth><ShowcasePage /></RequireAuth>} />
           <Route path="/settings" element={<RequireAuth><SettingsPage /></RequireAuth>} />
           <Route
             path="/settings/shared"

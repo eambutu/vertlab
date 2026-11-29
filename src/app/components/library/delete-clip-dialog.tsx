@@ -10,7 +10,7 @@ import {
 } from "../ui/alert-dialog";
 import { buttonVariants } from "../ui/button";
 import { toast } from "sonner";
-import { isCloudBacked, store, useOnline } from "../../lib/store";
+import { isCloudBacked, store, useOnline, useShowcase } from "../../lib/store";
 import type { Clip } from "../../lib/store";
 import { modeLabel } from "./parts";
 
@@ -24,16 +24,24 @@ export function DeleteClipDialog({
   onDeleted?: () => void;
 }) {
   const online = useOnline();
+  const showcase = useShowcase();
+  const inShowcase = clip?.collection === "showcase";
+  const hasCopy = !!clip && !inShowcase && !!showcase?.some((c) => c.sourceClipId === clip.id);
   return (
     <AlertDialog open={!!clip} onOpenChange={onOpenChange}>
       <AlertDialogContent className="max-w-sm rounded-2xl">
         <AlertDialogHeader>
           <AlertDialogTitle>
-            Delete this {clip && clip.mode !== "compare" ? `${modeLabel(clip)} ` : ""}clip?
+            {inShowcase ? "Remove from showcase?" : <>
+              Delete this {clip && clip.mode !== "compare" ? `${modeLabel(clip)} ` : ""}clip?
+            </>}
           </AlertDialogTitle>
           <AlertDialogDescription>
-            The video, keyframes and result are removed, and any link that
-            includes it stops showing it. This can't be undone.
+            {inShowcase ? "This copy's video, keyframes and result are removed, and any link to it stops working. The original in your library, if you kept it, isn't affected." : <>
+              The video, keyframes and result are removed, and any link that
+              includes it stops showing it. This can't be undone.
+              {hasCopy && " Its showcase copy stays in your showcase."}
+            </>}
             {isCloudBacked && !online && " Cloud copies and links update when Vertlab syncs."}
           </AlertDialogDescription>
         </AlertDialogHeader>
@@ -50,7 +58,7 @@ export function DeleteClipDialog({
               }
             }}
           >
-            Delete
+            {inShowcase ? "Remove" : "Delete"}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
