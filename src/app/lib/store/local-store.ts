@@ -10,6 +10,7 @@ import type {
   Share,
   SharedClip,
   SharedView,
+  ShowcaseOptions,
 } from "./types";
 import { defaultExercise } from "../exercise-types";
 import { validateVideo } from "./upload";
@@ -44,6 +45,10 @@ const ALPHABET =
 function randomToken(length = 10): string {
   const bytes = crypto.getRandomValues(new Uint8Array(length));
   return Array.from(bytes, (b) => ALPHABET[b % ALPHABET.length]).join("");
+}
+
+function inLibrary(clip: Clip) {
+  return clip.collection !== "showcase";
 }
 
 export function localDay(date = new Date()): string {
@@ -97,9 +102,46 @@ export class LocalClipStore implements ClipStore {
     const range = before ? IDBKeyRange.bound(from, before, false, true) : IDBKeyRange.lowerBound(from);
     const [clips, older] = await Promise.all([
       reqToPromise<Clip[]>(index.getAll(range)),
-      reqToPromise(index.openKeyCursor(IDBKeyRange.upperBound(from, true), "prev")),
+      reqToPromise<Clip[]>(index.getAll(IDBKeyRange.upperBound(from, true))),
     ]);
-    return { clips, olderDay: older?.key as string | undefined };
+    // Showcase clips live on their own page, not in the day-by-day library.
+    const olderDay = older.filter(inLibrary).reduce<string | undefined>(
+      (latest, clip) => (!latest || clip.day > latest ? clip.day : latest), undefined);
+    return { clips: clips.filter(inLibrary), olderDay };
+  }
+
+  async listShowcase() {
+    return (await this.listClips()).filter((clip) => clip.collection === "showcase");
+  }
+
+  async copyToShowcase(id: string, { kind, credit }: ShowcaseOptions) {
+    const db = await this.db();
+    const tx = db.transaction(["clips", "videos"], "readwrite");
+    const clips = tx.objectStore("clips");
+    const videos = tx.objectStore("videos");
+    const [source, video] = await Promise.all([
+      reqToPromise<Clip | undefined>(clips.get(id)),
+      reqToPromise<Blob | undefined>(videos.get(id)),
+    ]);
+    if (!source || !video) {
+      tx.abort();
+      throw new Error("This clip's video isn't available to copy.");
+    }
+    const copy: Clip = {
+      ...source,
+      id: crypto.randomUUID(),
+      createdAt: Date.now(),
+      starred: false,
+      collection: "showcase",
+      showcaseKind: kind,
+      credit: kind === "reference" ? credit?.trim() || undefined : undefined,
+      sourceClipId: source.id,
+    };
+    clips.put(copy);
+    videos.put(video, copy.id);
+    await txDone(tx);
+    this.emit();
+    return copy;
   }
 
   async recentCustomModes() {
@@ -164,8 +206,13 @@ export class LocalClipStore implements ClipStore {
   async deleteClip(id: string) {
     const db = await this.db();
     const tx = db.transaction(["clips", "videos", "shares"], "readwrite");
-    tx.objectStore("clips").delete(id);
+    const clips = tx.objectStore("clips");
+    clips.delete(id);
     tx.objectStore("videos").delete(id);
+    // Showcase copies keep their own video; they just forget the original.
+    for (const copy of await reqToPromise<Clip[]>(clips.getAll())) {
+      if (copy.sourceClipId === id) clips.put({ ...copy, sourceClipId: undefined });
+    }
     // Drop the clip from any share; remove shares left empty.
     const shares = tx.objectStore("shares");
     const all = await reqToPromise<Share[]>(shares.getAll());

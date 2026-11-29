@@ -6,7 +6,9 @@ import {
   RotateCw,
   Settings,
   Share,
+  Sparkles,
   Star,
+  ChevronRight,
   Trash2,
   Tags,
 } from "lucide-react";
@@ -25,17 +27,51 @@ import { ExercisePicker } from "./exercise-picker";
 import { useLibraryFeed } from "./use-library-feed";
 import { Home } from "../home";
 import { dayHeading, plural } from "../../lib/format";
-import { isCloudBacked, localDay, store, useOnline, useUnit } from "../../lib/store";
+import { isCloudBacked, localDay, store, useOnline, useShowcase, useUnit } from "../../lib/store";
 import type { Clip } from "../../lib/store";
 import { describeUploadError, logUpload } from "../../lib/store/upload";
 import type { UploaderProps } from "../uploader";
 import { ShareClipDrawer, ShareDayDrawer } from "../share/share-drawers";
 import { DeleteClipDialog } from "./delete-clip-dialog";
+import { ShowcaseDrawer } from "../showcase/showcase-drawer";
 import {
   ClipRowLink,
+  ClipThumb,
   ListCard,
   Page,
 } from "./parts";
+
+/** Entry to the showcase, with a peek at what's in it. */
+function ShowcaseLink({ clips }: { clips: Clip[] | undefined }) {
+  if (!clips) return null;
+  const mine = clips.filter((c) => c.showcaseKind !== "reference").length;
+  const refs = clips.length - mine;
+  const detail = clips.length
+    ? [mine && plural(mine, "jump") + " of yours", refs && plural(refs, "reference")].filter(Boolean).join(" · ")
+    : "Your best jumps and ones to learn from";
+  return (
+    <Link
+      to="/showcase"
+      className="mt-1 flex items-center gap-3 rounded-2xl border border-black/8 bg-white px-3.5 py-3 hover:bg-zinc-50"
+    >
+      <span className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-amber-300 to-orange-500 text-white">
+        <Sparkles className="size-[22px]" />
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="text-[15px] font-semibold">Showcase</span>
+        <span className="truncate text-xs text-muted-foreground">{detail}</span>
+      </span>
+      {clips.length > 0 && (
+        <span className="flex -space-x-3">
+          {clips.slice(0, 3).map((c) => (
+            <ClipThumb key={c.id} clip={{ poster: c.poster }} size="sm" className="ring-2 ring-white rounded-md" />
+          ))}
+        </span>
+      )}
+      <ChevronRight className="size-4 text-zinc-400" />
+    </Link>
+  );
+}
 
 function useAddClips() {
   const navigate = useNavigate();
@@ -168,11 +204,13 @@ function ClipRow({
   clip,
   onShare,
   onExercise,
+  onShowcase,
   onDelete,
 }: {
   clip: Clip;
   onShare: () => void;
   onExercise: () => void;
+  onShowcase: () => void;
   onDelete: () => void;
 }) {
   const unit = useUnit();
@@ -303,6 +341,14 @@ function ClipRow({
             <Share className="size-[17px]" />
             Share…
           </DropdownMenuItem>
+          <DropdownMenuItem
+            className="h-11 rounded-lg px-2.5 text-sm font-medium"
+            disabled={clip.videoStatus !== "ready"}
+            onSelect={onShowcase}
+          >
+            <Sparkles className="size-[17px]" />
+            Add to showcase…
+          </DropdownMenuItem>
           <DropdownMenuSeparator className="mx-1.5" />
           <DropdownMenuItem
             variant="destructive"
@@ -342,6 +388,8 @@ export function Library() {
   const [sharing, setSharing] = useState<Clip | null>(null);
   const [sharingDay, setSharingDay] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<Clip | null>(null);
+  const [showcasing, setShowcasing] = useState<Clip | null>(null);
+  const showcase = useShowcase();
 
   const retryButton = <button type="button" className="my-4 rounded-xl border bg-white px-4 py-3 text-sm" onClick={retry}>
     Couldn’t refresh your library · Retry
@@ -360,7 +408,8 @@ export function Library() {
   }
 
   // First run: keep the original landing page as the empty state.
-  if (clips.length === 0 && !feed?.olderDay && !failed) return <Home {...uploader} />;
+  // A showcase alone still needs the library page, which links to it.
+  if (clips.length === 0 && !feed?.olderDay && !failed && !showcase?.length) return <Home {...uploader} />;
 
   const today = localDay();
   const days = groupByDay(clips);
@@ -381,6 +430,8 @@ export function Library() {
           <Settings className="size-[21px]" />
         </Link>
       </header>
+
+      <ShowcaseLink clips={showcase} />
 
       {isCloudBacked && !online && (
         <p role="status" className="px-1 pt-2 text-sm text-muted-foreground">
@@ -427,6 +478,7 @@ export function Library() {
                     clip={c}
                     onShare={() => setSharing(c)}
                     onExercise={() => setExerciseClip(c)}
+                    onShowcase={() => setShowcasing(c)}
                     onDelete={() => setDeleting(c)}
                   />
                 ))}
@@ -454,6 +506,11 @@ export function Library() {
         clips={clips.filter((c) => c.day === sharingDay)}
         open={!!sharingDay}
         onOpenChange={(o) => !o && setSharingDay(null)}
+      />
+      <ShowcaseDrawer
+        clip={showcasing}
+        open={!!showcasing}
+        onOpenChange={(o) => !o && setShowcasing(null)}
       />
       <DeleteClipDialog
         clip={deleting}

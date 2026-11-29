@@ -186,11 +186,13 @@ export function clipSubline(clip: Clip | SharedClip): string {
 }
 
 /** The same row opens an editable clip or a read-only shared jump. */
-export function ClipRowLink({ clip, unit, to, children }: {
+export function ClipRowLink({ clip, unit, to, children, badge }: {
   clip: Clip | SharedClip;
   unit: HeightUnit;
   to: string;
   children?: ReactNode;
+  /** Extra line under the title, e.g. whose jump a showcase reference is. */
+  badge?: ReactNode;
 }) {
   const owned = "videoStatus" in clip ? clip : undefined;
   const showFileName = owned && (owned.videoStatus !== "ready" || (!owned.summary && !owned.keyframes.length));
@@ -202,6 +204,7 @@ export function ClipRowLink({ clip, unit, to, children }: {
           {modeLabel(clip)}
           {owned?.starred && <StarMark />}
         </span>
+        {badge}
         <span className="truncate text-xs text-muted-foreground">
           {showFileName ? owned.title : clipSubline(clip)}
         </span>

@@ -6,7 +6,9 @@ import {
   Loader2,
   MoreHorizontal,
   Settings,
+  Pencil,
   Share,
+  Sparkles,
   Star,
   Trash2,
 } from "lucide-react";
@@ -31,10 +33,12 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "./ui/dropdown-menu";
 import { ShareClipDrawer } from "./share/share-drawers";
 import { DeleteClipDialog } from "./library/delete-clip-dialog";
+import { ShowcaseDrawer, showcaseLabel } from "./showcase/showcase-drawer";
 import { store, useShowErrors } from "../lib/store";
 import { VideoFrame } from "./video-frame";
 import { useVideoDiagnostics } from "./use-video-diagnostics";
@@ -110,6 +114,9 @@ export function Analyzer({ clip, videoUrl: url, loadId }: AnalyzerProps) {
   }, [clip.id]);
   const [shareOpen, setShareOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [showcaseOpen, setShowcaseOpen] = useState(false);
+  const inShowcase = clip.collection === "showcase";
+  const home = inShowcase ? "/showcase" : "/";
   const suggestOn = useSuggestKeyframes();
   /** Lets "Find keyframes" claim the next hand capture while picking by hand. */
   const captureHook: CaptureHook = useRef(null);
@@ -293,8 +300,8 @@ export function Analyzer({ clip, videoUrl: url, loadId }: AnalyzerProps) {
     <div className="mx-auto w-full max-w-3xl space-y-5 px-4 pb-10 pt-3">
       <header className="flex items-center gap-1">
         <Link
-          to="/"
-          aria-label="Back to library"
+          to={home}
+          aria-label={inShowcase ? "Back to showcase" : "Back to library"}
           className={cn(
             buttonVariants({ variant: "ghost", size: "icon" }),
             "-ml-2 size-11 shrink-0 rounded-full",
@@ -306,7 +313,12 @@ export function Analyzer({ clip, videoUrl: url, loadId }: AnalyzerProps) {
           <h1 className="truncate text-xl font-semibold">
             {whenRecorded(clip.createdAt)}
           </h1>
-          <p className="truncate text-sm text-muted-foreground">{clip.title}</p>
+          <p className="truncate text-sm text-muted-foreground">
+            {inShowcase ? <>
+              <Sparkles className="mr-1 inline size-3.5 -translate-y-px text-orange-600" />
+              Showcase · {showcaseLabel(clip)}
+            </> : clip.title}
+          </p>
         </div>
         <Button
           variant="ghost"
@@ -342,13 +354,23 @@ export function Analyzer({ clip, videoUrl: url, loadId }: AnalyzerProps) {
           >
             <MoreHorizontal className="size-[18px]" />
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-48 rounded-xl p-1.5">
+          <DropdownMenuContent align="end" className="w-52 rounded-xl p-1.5">
+            <DropdownMenuItem
+              className="h-11 rounded-lg px-2.5 text-sm font-medium"
+              disabled={!inShowcase && clip.videoStatus !== "ready"}
+              onSelect={() => setShowcaseOpen(true)}
+            >
+              {inShowcase
+                ? <><Pencil className="size-[17px]" /> Showcase details…</>
+                : <><Sparkles className="size-[17px]" /> Add to showcase…</>}
+            </DropdownMenuItem>
+            <DropdownMenuSeparator className="mx-1.5" />
             <DropdownMenuItem
               variant="destructive"
               className="h-11 rounded-lg px-2.5 text-sm font-medium"
               onSelect={() => setDeleteOpen(true)}
             >
-              <Trash2 className="size-[17px]" /> Delete clip
+              <Trash2 className="size-[17px]" /> {inShowcase ? "Remove from showcase" : "Delete clip"}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -581,7 +603,13 @@ export function Analyzer({ clip, videoUrl: url, loadId }: AnalyzerProps) {
       <DeleteClipDialog
         clip={deleteOpen ? clip : null}
         onOpenChange={setDeleteOpen}
-        onDeleted={() => navigate("/")}
+        onDeleted={() => navigate(home)}
+      />
+      <ShowcaseDrawer
+        clip={showcaseOpen ? clip : null}
+        open={showcaseOpen}
+        onOpenChange={setShowcaseOpen}
+        onRemovedOriginal={() => navigate("/showcase")}
       />
     </div>
     </div>

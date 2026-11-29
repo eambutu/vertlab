@@ -10,6 +10,7 @@ import type {
   ClipStore,
   Share,
   SharedView,
+  ShowcaseOptions,
   StorageUsage,
 } from "./types";
 import { getAuth, subscribeAuth } from "../auth";
@@ -70,6 +71,10 @@ interface ClipRow {
   starred: boolean;
   poster: string | null;
   video_path: string | null;
+  collection?: "library" | "showcase";
+  showcase_kind?: "mine" | "reference" | null;
+  credit?: string | null;
+  source_clip_id?: string | null;
 }
 
 interface ShareRow {
@@ -82,9 +87,21 @@ interface ShareRow {
 }
 
 const CLIP_COLUMNS =
-  "id, user_id, created_at, day, title, mode, keyframes, fps, duration, width, height, summary, starred, poster, video_path";
+  "id, user_id, created_at, day, title, mode, keyframes, fps, duration, width, height, summary, starred, poster, video_path, collection, showcase_kind, credit, source_clip_id";
 
-const LIST_COLUMNS = "id, created_at, updated_at, day, title, mode, keyframes, fps, duration, width, height, summary, starred, video_path";
+const LIST_COLUMNS = "id, created_at, updated_at, day, title, mode, keyframes, fps, duration, width, height, summary, starred, video_path, collection, showcase_kind, credit, source_clip_id";
+
+/** Clip fields whose column name differs. */
+const COLUMN_NAMES: Record<string, string> = { showcaseKind: "showcase_kind" };
+
+function toColumns(patch: Record<string, unknown>) {
+  return Object.fromEntries(Object.entries(patch).map(([key, value]) =>
+    [COLUMN_NAMES[key] ?? key, key === "credit" ? (value as string)?.trim() || null : value]));
+}
+
+function inLibrary(clip: Clip) {
+  return clip.collection !== "showcase";
+}
 
 function videoPath(userId: string, clipId: string, file: File) {
   return `${userId}/${clipId}/video.${videoExtension(file) ?? "mp4"}`;
@@ -207,6 +224,12 @@ export class SupabaseClipStore implements ClipStore {
       starred: r.starred,
       poster: r.poster ?? undefined,
       videoStatus: r.video_path ? "ready" : "failed",
+      ...(r.collection === "showcase" ? {
+        collection: "showcase" as const,
+        showcaseKind: r.showcase_kind ?? "mine",
+        credit: r.credit ?? undefined,
+        sourceClipId: r.source_clip_id ?? undefined,
+      } : {}),
     };
   }
 
@@ -259,7 +282,7 @@ export class SupabaseClipStore implements ClipStore {
     const batch = 250;
     for (let offset = 0; ; offset += batch) {
       let query = this.sb.from("clips").select(LIST_COLUMNS)
-        .eq("user_id", userId).gte("day", from);
+        .eq("user_id", userId).eq("collection", "library").gte("day", from);
       if (before) query = query.lt("day", before);
       const { data, error } = await query.order("day", { ascending: false })
         .order("created_at", { ascending: false }).order("id").range(offset, offset + batch - 1);
@@ -274,7 +297,7 @@ export class SupabaseClipStore implements ClipStore {
       if (data.length < batch) break;
     }
     const { data, error } = await this.sb.from("clips").select("day")
-      .eq("user_id", userId).lt("day", from).order("day", { ascending: false }).limit(1);
+      .eq("user_id", userId).eq("collection", "library").lt("day", from).order("day", { ascending: false }).limit(1);
     if (error) throw error;
     return { clips: rows, olderDay: data[0]?.day };
   }
@@ -287,7 +310,7 @@ export class SupabaseClipStore implements ClipStore {
     this.localVideoIds = new Set(jobs.filter(j => j.video && !j.video.missing).map(j => j.id));
     for (const job of jobs) {
       const clip = this.localClip(job);
-      if (!clip) clips.delete(job.id);
+      if (!clip || !inLibrary(clip)) clips.delete(job.id);
       else if (clip.day >= from && (!before || clip.day < before)) clips.set(job.id, clip);
       else if (clip.day < from && (!olderDay || clip.day > olderDay)) olderDay = clip.day;
     }
@@ -615,7 +638,7 @@ export class SupabaseClipStore implements ClipStore {
     const current = await getJob(scope, id);
     if (!current || current.deletePaths || current.video?.id !== video?.id) return;
 
-    const patch = { ...current.patch, ...(video ? { video_path: video.path } : {}) };
+    const patch = toColumns({ ...current.patch, ...(video ? { video_path: video.path } : {}) });
     const query = Object.keys(patch).length
       ? this.sb.from("clips").update(patch).eq("id", id).eq("user_id", userId).select(CLIP_COLUMNS)
       : this.sb.from("clips").select(CLIP_COLUMNS).eq("id", id).eq("user_id", userId);
@@ -710,6 +733,79 @@ export class SupabaseClipStore implements ClipStore {
     this.localVideoIds.delete(id);
     this.signedUrls.delete(id);
     this.changed(scope, true, id);
+  }
+
+  async listShowcase() {
+    const userId = this.localUser();
+    const scope = this.scope(userId);
+    const [result, jobs] = await Promise.all([
+      navigator.onLine
+        ? this.sb.from("clips").select(CLIP_COLUMNS).eq("user_id", userId)
+          .eq("collection", "showcase").order("created_at", { ascending: false })
+        : undefined,
+      listJobs(scope).catch(() => [] as ClipJob[]),
+    ]);
+    if (result?.error) throw result.error;
+    if (this.userId !== userId) return [];
+    const clips = new Map<string, Clip>();
+    for (const row of (result?.data ?? []) as ClipRow[]) {
+      const clip = this.toClip(row);
+      this.cloudClips.set(clip.id, clip);
+      clips.set(clip.id, clip);
+    }
+    if (!result) {
+      for (const clip of this.cloudClips.values()) if (!inLibrary(clip)) clips.set(clip.id, clip);
+    }
+    // Apply edits and deletions still waiting to sync.
+    for (const job of jobs) {
+      if (!clips.has(job.id)) continue;
+      const clip = this.localClip(job);
+      if (clip) clips.set(job.id, clip);
+      else clips.delete(job.id);
+    }
+    return [...clips.values()].sort((a, b) => b.createdAt - a.createdAt);
+  }
+
+  async copyToShowcase(id: string, { kind, credit }: ShowcaseOptions) {
+    const userId = this.localUser();
+    const scope = this.scope(userId);
+    if (!navigator.onLine) throw new Error("Connect to the internet to add clips to your showcase.");
+    // The copy takes the latest edits, including ones still waiting to sync.
+    const [source, job] = await Promise.all([this.getClip(id), getJob(scope, id).catch(() => undefined)]);
+    if (!source || job?.deletePaths) throw new Error("This clip isn't in your library.");
+    if (source.videoStatus !== "ready" || (job?.video && !job.video.transferred)) {
+      throw new Error("Wait for the video to finish uploading, then try again.");
+    }
+    const lookup = await this.sb.from("clips").select("video_path, poster")
+      .eq("id", id).eq("user_id", userId).maybeSingle();
+    checkCloudError(lookup);
+    const from = lookup.data?.video_path as string | undefined;
+    if (!from) throw new Error("Wait for the video to finish uploading, then try again.");
+    const copyId = crypto.randomUUID();
+    const to = `${userId}/${copyId}/${from.split("/").pop()}`;
+    const copied = await this.sb.storage.from(BUCKET).copy(from, to);
+    if (copied.error) throw copied.error;
+    const inserted = await this.sb.from("clips").insert({
+      id: copyId, user_id: userId, day: source.day, title: source.title, mode: source.mode,
+      keyframes: source.keyframes, fps: source.fps ?? null, duration: source.duration ?? null,
+      width: source.width ?? null, height: source.height ?? null, summary: source.summary,
+      starred: false, poster: source.poster ?? lookup.data?.poster ?? null, video_path: to,
+      collection: "showcase", showcase_kind: kind,
+      credit: kind === "reference" ? credit?.trim() || null : null,
+      source_clip_id: id,
+    }).select(CLIP_COLUMNS).single();
+    if (inserted.error) {
+      await this.removeVideos([to]).catch(() => {});
+      throw inserted.error;
+    }
+    const clip = this.toClip(inserted.data as ClipRow);
+    if (this.userId === userId) {
+      this.cloudClips.set(clip.id, clip);
+      this.invalidateLibrary();
+    }
+    logUpload("copied to showcase", { clipId: id, copyId, kind });
+    this.changed(scope);
+    return clip;
   }
 
   private async syncDeletion(job: ClipJob, userId: string, signal: AbortSignal) {

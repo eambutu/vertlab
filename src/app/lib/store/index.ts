@@ -55,6 +55,11 @@ export function useClips(): Clip[] | undefined {
   return useStoreQuery(() => store.listClips(), []);
 }
 
+/** The showcase: copies of clips kept to show off or as references. */
+export function useShowcase(): Clip[] | undefined {
+  return useStoreQuery(() => store.listShowcase(), []);
+}
+
 export function useClip(id: string) {
   return useStoreQuery(async () => {
     try {
