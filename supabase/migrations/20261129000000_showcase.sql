@@ -16,6 +16,5 @@ alter table public.clips
     check ((collection = 'showcase') = (showcase_kind is not null));
 
 -- The library feed filters to one collection per user and day.
-drop index if exists public.clips_user_day;
-create index clips_user_day on public.clips (user_id, collection, day desc, created_at desc);
+create index clips_user_collection_day on public.clips (user_id, collection, day desc, created_at desc);
 create index clips_source on public.clips (source_clip_id) where source_clip_id is not null;
