@@ -11,34 +11,80 @@ import {
   createInvite,
   inviteUrl,
   listInvites,
+  loadCoaches,
   nameOf,
   stopInvite,
   updateDisplayName,
   useProfile,
   useTeam,
 } from "../../lib/team";
-import type { Invite, Role } from "../../lib/team";
+import type { Invite, Role, Teammate } from "../../lib/team";
+import { useAuth } from "../../lib/auth";
 
-/** Settings row linking to /settings/team. */
-export function TeamSettingsRow() {
+function initials(name: string, email?: string) {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  if (words.length) return words.slice(0, 2).map((w) => w[0]).join("").toUpperCase();
+  return (email?.[0] ?? "?").toUpperCase();
+}
+
+/** Top of Settings: who you are, linking to /settings/team. */
+export function ProfileCard() {
   const profile = useProfile();
-  if (!profile) return null;
+  const auth = useAuth();
+  const [coaches, setCoaches] = useState<Teammate[]>([]);
+  const athleteMember = !!profile?.member && profile.role === "athlete";
+  useEffect(() => {
+    if (!athleteMember) return;
+    let alive = true;
+    loadCoaches().then((c) => { if (alive) setCoaches(c); }, () => {});
+    return () => { alive = false; };
+  }, [athleteMember]);
+
+  const email = auth.status === "signed-in" ? auth.email : undefined;
+  if (!profile && !email) return null;
+
+  const name = profile?.displayName.trim() ?? "";
+  const team = profile?.role === "coach"
+    ? "Coach"
+    : athleteMember && coaches.length
+      ? `Coach ${nameOf(coaches[0])}${coaches.length > 1 ? ` +${coaches.length - 1}` : ""}`
+      : "";
+  const sub = [email, team].filter(Boolean).join(" · ");
+
+  const body = (
+    <>
+      <span
+        aria-hidden
+        className="flex size-11 shrink-0 items-center justify-center rounded-full bg-stone-900 text-[15px] font-semibold text-white"
+      >
+        {initials(name, email)}
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className={name ? "truncate text-base font-semibold" : "truncate text-base font-semibold text-muted-foreground"}>
+          {name || (profile ? "Add your name" : email)}
+        </span>
+        {(name || profile) && sub && (
+          <span className="truncate text-[13px] text-muted-foreground">{sub}</span>
+        )}
+      </span>
+    </>
+  );
+
   return (
-    <section className="flex flex-col gap-1.5">
-      <SectionLabel>Team</SectionLabel>
-      <ListCard>
-        <Link to="/settings/team" className="flex min-h-14 items-center gap-3 pl-3.5 pr-3 hover:bg-zinc-50">
-          <Users className="size-[18px] text-zinc-700" />
-          <span className="flex-1 text-[15px]">
-            {profile.member ? "Name, coach and team invites" : "Your name"}
-          </span>
-          <span className="max-w-32 truncate text-[13px] text-muted-foreground">
-            {profile.displayName || (profile.role === "coach" ? "Coach" : "")}
-          </span>
-          <ChevronRight className="size-4 text-zinc-500" />
+    <ListCard>
+      {profile ? (
+        <Link
+          to="/settings/team"
+          aria-label="Name, coach and team invites"
+          className="flex min-h-[72px] items-center gap-3 py-3 pl-3.5 pr-3 hover:bg-zinc-50"
+        >
+          {body}
+          <ChevronRight className="size-4 shrink-0 text-zinc-500" />
         </Link>
-      </ListCard>
-    </section>
+      ) : (
+        <div className="flex min-h-[72px] items-center gap-3 py-3 pl-3.5 pr-3">{body}</div>
+      )}
+    </ListCard>
   );
 }
 
