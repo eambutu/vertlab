@@ -68,6 +68,7 @@ import { ANALYSIS_OPTIONS, COMPARE_MODE, MODE_STORAGE_KEY } from "../lib/exercis
 const isCompareLike = (id: string) => id === COMPARE_MODE || id === CUSTOM_MODE;
 
 import { detectFps } from "../lib/video-utils";
+import { capturePoster, isBlankPoster } from "../lib/poster";
 import type { Keyframe } from "./types";
 
 interface AnalyzerProps {
@@ -76,7 +77,6 @@ interface AnalyzerProps {
   loadId: string;
 }
 
-const POSTER_WIDTH = 240;
 const SAVE_DEBOUNCE_MS = 400;
 
 const THUMB_MAX_EDGE = 480;
@@ -104,6 +104,8 @@ export function Analyzer({ clip, videoUrl: url, loadId }: AnalyzerProps) {
   const [detecting, setDetecting] = useState(false);
   const probing = useRef(false);
   const [frameReady, setFrameReady] = useState(false);
+  const stopPoster = useRef<() => void>();
+  useEffect(() => () => stopPoster.current?.(), []);
   const [aspect, setAspect] = useState(
     clip.width && clip.height ? clip.width / clip.height : 16 / 9,
   );
@@ -167,16 +169,6 @@ export function Analyzer({ clip, videoUrl: url, loadId }: AnalyzerProps) {
     };
   }, []);
 
-  /** Small poster frame for the library list. */
-  const grabPoster = useCallback((): string | undefined => {
-    const v = videoRef.current;
-    if (!v || !v.videoWidth) return undefined;
-    const c = document.createElement("canvas");
-    c.width = POSTER_WIDTH;
-    c.height = Math.round((POSTER_WIDTH * v.videoHeight) / v.videoWidth);
-    c.getContext("2d")!.drawImage(v, 0, 0, c.width, c.height);
-    return c.toDataURL("image/jpeg", 0.75);
-  }, []);
 
   const applyKeyframeTimes = useCallback((times: number[]) => {
     const sorted = [...times].sort((a, b) => a - b);
@@ -407,13 +399,16 @@ export function Analyzer({ clip, videoUrl: url, loadId }: AnalyzerProps) {
             }).finally(() => { if (videoRef.current === v) setDetecting(false); });
           }
         }}
-        onFirstFrame={() => {
+        onFirstFrame={(v) => {
           setFrameReady(true);
-          if (clip.poster) return;
-          try {
-            const poster = grabPoster();
-            if (poster) save({ poster });
-          } catch { /* A missing poster never blocks playback. */ }
+          // Make a library thumbnail if there isn't one, or replace a black one.
+          stopPoster.current?.();
+          const start = () => {
+            if (videoRef.current !== v) return;
+            stopPoster.current = capturePoster(v, (poster) => save({ poster }));
+          };
+          if (!clip.poster) start();
+          else void isBlankPoster(clip.poster).then((isBlank) => { if (isBlank) start(); });
         }}
       >
         {detecting && (
