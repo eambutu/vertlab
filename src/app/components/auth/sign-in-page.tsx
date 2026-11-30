@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { Eye, EyeOff, Loader2, MailCheck } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "../ui/button";
@@ -13,6 +13,7 @@ import {
   signUp,
   takeLinkError,
 } from "../../lib/auth";
+import { acceptInvite } from "../../lib/team";
 
 type Mode = "sign-in" | "sign-up";
 
@@ -71,8 +72,14 @@ function CheckEmail({ email, onBack }: { email: string; onBack: () => void }) {
   );
 }
 
-export function SignInPage() {
-  const [mode, setMode] = useState<Mode>("sign-in");
+export function SignInPage({ invite, banner }: {
+  /** Set on /join/:token: the account joins the team with this invite. */
+  invite?: { token: string; role: "athlete" | "coach" };
+  /** Shown above the form, e.g. who sent the invite. */
+  banner?: ReactNode;
+} = {}) {
+  const [mode, setMode] = useState<Mode>(invite ? "sign-up" : "sign-in");
+  const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -91,9 +98,10 @@ export function SignInPage() {
     try {
       if (mode === "sign-in") {
         await signIn(email.trim(), password);
+        if (invite) await acceptInvite(invite.token).catch(() => false);
         // The auth listener swaps this page for the library.
       } else {
-        await signUp(email.trim(), password);
+        await signUp(email.trim(), password, { displayName: name, inviteToken: invite?.token });
         setSentTo(email.trim());
         setPassword("");
       }
@@ -109,6 +117,7 @@ export function SignInPage() {
   if (sentTo) {
     return (
       <HeroShell>
+        {banner}
         <CheckEmail
           email={sentTo}
           onBack={() => {
@@ -122,6 +131,7 @@ export function SignInPage() {
 
   return (
     <HeroShell>
+      {banner}
       <form className={CARD} onSubmit={submit} noValidate>
         <ToggleGroup
           type="single"
@@ -151,6 +161,24 @@ export function SignInPage() {
         </ToggleGroup>
 
         <div className="mt-5 space-y-4">
+          {mode === "sign-up" && (
+            <div className="space-y-2">
+              <Label htmlFor="name">Your name</Label>
+              <Input
+                id="name"
+                autoComplete="name"
+                maxLength={60}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder={invite?.role === "coach" ? "e.g. Coach Sam" : undefined}
+                aria-describedby="name-hint"
+                className="h-11 rounded-xl border-black/15 bg-white shadow-xs focus-visible:border-zinc-400"
+              />
+              <p id="name-hint" className="text-xs text-muted-foreground">
+                Shown on clips you add to the team showcase.
+              </p>
+            </div>
+          )}
           <div className="space-y-2">
             <Label htmlFor="email">Email</Label>
             <Input
@@ -221,7 +249,9 @@ export function SignInPage() {
           disabled={busy || !email.trim() || !password}
         >
           {busy && <Loader2 className="size-4 animate-spin" />}
-          {mode === "sign-in" ? "Sign in" : "Create account"}
+          {mode === "sign-in"
+            ? invite ? "Sign in and join" : "Sign in"
+            : invite?.role === "coach" ? "Create coach account" : "Create account"}
         </Button>
       </form>
     </HeroShell>

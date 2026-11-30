@@ -126,11 +126,22 @@ export async function signIn(email: string, password: string) {
 }
 
 /** Creates the account and sends the confirmation email. */
-export async function signUp(email: string, password: string) {
+export async function signUp(
+  email: string,
+  password: string,
+  extra: { displayName?: string; inviteToken?: string } = {},
+) {
   const { data, error } = await client().auth.signUp({
     email,
     password,
-    options: { emailRedirectTo: window.location.origin },
+    options: {
+      emailRedirectTo: window.location.origin,
+      // The database reads these when it makes the profile (see coach_showcase).
+      data: {
+        ...(extra.displayName?.trim() ? { display_name: extra.displayName.trim() } : {}),
+        ...(extra.inviteToken ? { invite_token: extra.inviteToken } : {}),
+      },
+    },
   });
   if (error) throw new AuthError(friendly(error.message));
   // Supabase hides whether an email is taken: an existing, confirmed address

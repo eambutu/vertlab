@@ -33,6 +33,7 @@ import {
   useUnit,
 } from "../../lib/store";
 import type { Clip, Share } from "../../lib/store";
+import { TeamSettingsRow } from "../team/team-settings";
 
 export function SettingsPage() {
   const shares = useShares();
@@ -63,6 +64,8 @@ export function SettingsPage() {
             </Link>
           </ListCard>
         </section>
+
+        <TeamSettingsRow />
 
         {auth.status === "signed-in" && auth.email && (
           <section className="flex flex-col gap-1.5">
