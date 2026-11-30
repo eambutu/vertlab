@@ -1,0 +1,29 @@
+/* Toasts: a visible close button on the right, sized for a thumb, and a
+   pointer cursor since tapping anywhere on a toast closes it. */
+[data-sonner-toast][data-styled="true"].vl-toast {
+  cursor: pointer;
+  padding-right: 44px;
+}
+
+[data-sonner-toast][data-styled="true"].vl-toast [data-close-button] {
+  left: auto;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 28px;
+  height: 28px;
+  border: none;
+  background: transparent;
+  color: var(--muted-foreground);
+}
+
+[data-sonner-toast][data-styled="true"].vl-toast [data-close-button] svg {
+  width: 14px;
+  height: 14px;
+}
+
+[data-sonner-toast][data-styled="true"].vl-toast:hover [data-close-button]:hover {
+  background: var(--accent);
+  border: none;
+  color: var(--foreground);
+}
