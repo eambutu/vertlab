@@ -5,11 +5,11 @@ const user = "04f0a970-c335-4b39-9839-d323a74ec0c2";
 const id = "87fad0d7-12c7-4a4d-9c77-dd1efea5612a";
 const sample = path.resolve("tests/fixtures/clip-24fps.webm");
 
-async function clipPage(page: Page, fps: number | null, times: number[]) {
+async function clipPage(page: Page, fps: number | null, times: number[], poster: string | null = null) {
   const clip = {
     id, user_id: user, mode: "ten-five-rsi", title: "Test clip", fps, keyframes: times,
     video_path: user + "/" + id + "/video.webm", width: 96, height: 64, duration: 2,
-    poster: null as string | null, day: "2026-11-27", created_at: "2026-11-27T12:00:00Z",
+    poster: poster as string | null, day: "2026-11-27", created_at: "2026-11-27T12:00:00Z",
     summary: null, starred: false,
   };
   const edits: Record<string, unknown>[] = [];
@@ -104,4 +104,29 @@ test("an unavailable preview decoder leaves the player, marks, and RSI result us
   await expect(page.locator('img[alt^="Keyframe at"]')).toHaveCount(0);
   expect(clip.keyframes).toEqual([0.25, 0.5, 1.5]);
   expect(edits.every(patch => !("keyframes" in patch))).toBe(true);
+});
+
+test("a black thumbnail from an earlier grab is replaced with a real frame", async ({ page }) => {
+  // What Safari sometimes saved: a frame drawn before the video showed anything.
+  const black = await page.evaluate(() => {
+    const c = document.createElement("canvas");
+    c.width = 240; c.height = 160;
+    const ctx = c.getContext("2d")!;
+    ctx.fillStyle = "#000"; ctx.fillRect(0, 0, 240, 160);
+    return c.toDataURL("image/jpeg", 0.75);
+  });
+  const { clip, edits } = await clipPage(page, 24, [], black);
+  await expect.poll(() => edits.some((e) => typeof e.poster === "string")).toBe(true);
+  expect(clip.poster).not.toBe(black);
+  const bright = await page.evaluate(async (url) => {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const c = document.createElement("canvas");
+    c.width = img.naturalWidth; c.height = img.naturalHeight;
+    const ctx = c.getContext("2d")!;
+    ctx.drawImage(img, 0, 0);
+    return Math.max(...ctx.getImageData(0, 0, c.width, c.height).data.filter((_, i) => i % 4 !== 3));
+  }, clip.poster as string);
+  expect(bright).toBeGreaterThan(16);
 });
