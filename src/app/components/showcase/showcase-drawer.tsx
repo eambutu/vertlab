@@ -16,13 +16,22 @@ import { whenRecorded } from "../../lib/format";
 import { isCloudBacked, store, useOnline, useUnit } from "../../lib/store";
 import type { Clip, ShowcaseKind } from "../../lib/store";
 import { ClipThumb, Headline, modeLabel } from "../library/parts";
+import { nameOf, useProfile, useTeam } from "../../lib/team";
 
 const SHEET = "mx-auto max-w-lg rounded-t-3xl border-0 bg-white px-5 pb-7";
 export const CREDIT_MAX = 80;
 
-const KINDS: { id: ShowcaseKind; title: string; detail: string; Icon: typeof Trophy }[] = [
+type KindOption = { id: ShowcaseKind; title: string; detail: string; Icon: typeof Trophy };
+
+const KINDS: KindOption[] = [
   { id: "mine", title: "My jump", detail: "One of your best, to show off", Icon: Trophy },
   { id: "reference", title: "Someone else’s", detail: "Keep it as a reference to learn from", Icon: Bookmark },
+];
+
+// A coach's own jump is a demo; anyone else's is usually an athlete they filmed.
+const COACH_KINDS: KindOption[] = [
+  { id: "mine", title: "My demo", detail: "A jump of yours for athletes to study", Icon: Trophy },
+  { id: "reference", title: "An athlete’s", detail: "A jump you filmed, credited to them", Icon: Bookmark },
 ];
 
 /**
@@ -45,6 +54,12 @@ export function ShowcaseDrawer({
   const online = useOnline();
   const navigate = useNavigate();
   const editing = clip?.collection === "showcase";
+  const profile = useProfile();
+  const coach = profile?.role === "coach";
+  const { view: team } = useTeam(open && !!profile?.member);
+  const athleteNames = (team?.people ?? [])
+    .filter((p) => p.role !== "coach" && p.userId !== profile?.userId && p.displayName.trim())
+    .map((p) => nameOf(p));
   const [kind, setKind] = useState<ShowcaseKind>("mine");
   const [credit, setCredit] = useState("");
   const [removeOriginal, setRemoveOriginal] = useState(false);
@@ -96,7 +111,7 @@ export function ShowcaseDrawer({
       onOpenChange(false);
       toast.success(removed ? "Moved to your showcase" : "Added to your showcase", {
         description: removed ? "The original was removed from your library." : undefined,
-        action: { label: "View", onClick: () => navigate(`/showcase#${copy.id}`) },
+        action: { label: "View", onClick: () => navigate(`/showcase?tab=mine#${copy.id}`) },
       });
       if (removed) onRemovedOriginal?.();
     } catch (error) {
@@ -128,7 +143,7 @@ export function ShowcaseDrawer({
             </DrawerHeader>
 
             <div role="radiogroup" aria-label="Whose jump is this?" className="grid grid-cols-2 gap-2.5">
-              {KINDS.map(({ id, title, detail, Icon }) => (
+              {(coach ? COACH_KINDS : KINDS).map(({ id, title, detail, Icon }) => (
                 <button
                   key={id}
                   type="button"
@@ -156,16 +171,36 @@ export function ShowcaseDrawer({
             </div>
 
             {kind === "reference" && (
-              <label className="flex flex-col gap-1.5">
-                <span className="text-xs font-semibold text-zinc-600">Whose jump? (optional)</span>
+              <div className="flex flex-col gap-1.5">
+                <span className="text-xs font-semibold text-zinc-600">
+                  {coach ? "Which athlete? (optional)" : "Whose jump? (optional)"}
+                </span>
+                {athleteNames.length > 0 && (
+                  <span className="flex flex-wrap gap-1.5">
+                    {athleteNames.map((n) => (
+                      <button
+                        key={n}
+                        type="button"
+                        onClick={() => setCredit(n)}
+                        className={cn(
+                          "h-8 rounded-full border px-3 text-[13px] font-medium",
+                          credit === n ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-200 bg-white",
+                        )}
+                      >
+                        {n}
+                      </button>
+                    ))}
+                  </span>
+                )}
                 <input
+                  aria-label="Whose jump"
                   value={credit}
                   maxLength={CREDIT_MAX}
-                  placeholder="e.g. Coach Sam, @jumper"
+                  placeholder={coach ? "e.g. Maya C." : "e.g. Coach Sam, @jumper"}
                   onChange={(e) => setCredit(e.target.value)}
                   className="h-11 rounded-xl border border-zinc-200 px-3 text-[15px] outline-none focus:border-zinc-900"
                 />
-              </label>
+              </div>
             )}
 
             {!editing && (

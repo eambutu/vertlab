@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useLocation } from "react-router";
+import { useLocation, useSearchParams } from "react-router";
 import { Bookmark, MoreHorizontal, Pencil, Share, Trash2, Trophy } from "lucide-react";
 import {
   DropdownMenu,
@@ -18,6 +18,9 @@ import { BackHeader, ClipRowLink, ListCard, Page, SectionLabel } from "../librar
 import { ShareClipDrawer } from "../share/share-drawers";
 import { DeleteClipDialog } from "../library/delete-clip-dialog";
 import { ShowcaseDrawer } from "./showcase-drawer";
+import { ToggleGroup, ToggleGroupItem } from "../ui/toggle-group";
+import { useProfile } from "../../lib/team";
+import { TeamFeed } from "../team/team-feed";
 
 const ICON_BTN = cn(
   buttonVariants({ variant: "ghost", size: "icon" }),
@@ -84,6 +87,10 @@ export function ShowcasePage() {
   const [editing, setEditing] = useState<Clip | null>(null);
   const [sharing, setSharing] = useState<Clip | null>(null);
   const [deleting, setDeleting] = useState<Clip | null>(null);
+  const profile = useProfile();
+  const [params, setParams] = useSearchParams();
+  const team = !!profile?.member;
+  const tab = team && params.get("tab") !== "mine" ? "everyone" : "mine";
 
   // "View" on the added toast links here with the new clip's id.
   useEffect(() => {
@@ -93,10 +100,35 @@ export function ShowcasePage() {
 
   return (
     <Page>
-      <BackHeader to="/" label="Back to library" title="Showcase" />
+      <BackHeader
+        to={profile?.role === "coach" ? "/library" : "/"}
+        label="Back to library"
+        title="Showcase"
+      />
+      {team && (
+        <ToggleGroup
+          type="single"
+          aria-label="Whose showcase"
+          value={tab}
+          onValueChange={(v) => v && setParams(v === "mine" ? { tab: "mine" } : {}, { replace: true })}
+          className="mb-3 grid w-full grid-cols-2 gap-1 rounded-xl bg-black/[0.07] p-1"
+        >
+          {([["everyone", "Everyone"], ["mine", "Mine"]] as const).map(([value, label]) => (
+            <ToggleGroupItem
+              key={value}
+              value={value}
+              className="h-9 rounded-[9px]! text-[13px] font-semibold text-zinc-600 hover:bg-transparent data-[state=on]:bg-white data-[state=on]:text-foreground data-[state=on]:shadow-sm"
+            >
+              {label}
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
+      )}
+      {tab === "everyone" ? <TeamFeed intro={profile?.role === "coach" ? "coach" : "athlete"} /> : <>
       <p className="px-1 pb-3.5 text-[13px] text-muted-foreground">
         Your best jumps and the ones you study. These are copies, so they stay
         here even if you delete the original from your library.
+        {team && " Your teammates and coach can see them in Everyone."}
       </p>
 
       {clips === undefined && (
@@ -140,6 +172,7 @@ export function ShowcasePage() {
           );
         })}
       </div>
+      </>}
 
       <ShowcaseDrawer
         clip={clips?.find((c) => c.id === editing?.id) ?? editing}
