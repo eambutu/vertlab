@@ -74,7 +74,8 @@ async function backend(page: Page, me: string | null, opts: { invites?: Record<s
     if (path === "rpc/accept_invite") return route.fulfill({ json: true });
     if (path.startsWith("rpc/")) return route.fulfill({ json: [] });
     if (path === "profiles") {
-      return reply(profiles.filter((p) => (!q("user_id") || p.user_id === q("user_id")) && (!q("member") || p.member)));
+      return reply(profiles.filter((p) => (!q("user_id") || p.user_id === q("user_id")) && (!q("member") || p.member)
+        && (!q("role") || p.role === q("role"))));
     }
     if (path === "invites") {
       if (req.method() === "POST") {
@@ -157,4 +158,20 @@ test("an athlete sees Everyone and Mine, and makes a coach invite", async ({ pag
   expect(calls.find((c) => c.path === "invites")?.body).toEqual({ role: "coach" });
   await expect(page.getByText("Coach invite")).toBeVisible();
   await shot(page, "live-5-invite");
+});
+
+test("settings shows who you are, your coach, and grouped preferences", async ({ page }) => {
+  await backend(page, PHIL);
+  await page.goto("/settings");
+  await expect(page.getByText("Phillip K.")).toBeVisible();
+  await expect(page.getByText("phil@example.com · Coach Sam Rivera")).toBeVisible();
+  await expect(page.getByRole("radio", { name: "Inches" })).toHaveAttribute("data-state", "on");
+  await page.getByRole("radio", { name: "Centimeters" }).click();
+  await expect(page.getByRole("radio", { name: "Centimeters" })).toHaveAttribute("data-state", "on");
+  await page.getByRole("radio", { name: "Inches" }).click();
+  await expect(page.getByRole("button", { name: /Send error report/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await shot(page, "settings-athlete");
+  await page.getByRole("link", { name: "Name, coach and team invites" }).click();
+  await expect(page).toHaveURL(/\/settings\/team$/);
 });

@@ -1,10 +1,11 @@
 import { Link, useNavigate } from "react-router";
-import { ChevronRight, Link2, Link2Off, Copy, HardDrive, LogOut } from "lucide-react";
+import type { ReactNode } from "react";
+import { ChevronRight, Copy, Diff, HardDrive, Link2, Link2Off, LogOut, Ruler } from "lucide-react";
 import { signOut, useAuth } from "../../lib/auth";
 import { toast } from "sonner";
 import { ToggleGroup, ToggleGroupItem } from "../ui/toggle-group";
 import { Button } from "../ui/button";
-import { ErrorReport } from "../error-report";
+import { ErrorReportRow } from "../error-report";
 import { Switch } from "../ui/switch";
 import { SuggestKeyframesSetting } from "../../features/keyframe-suggest/flag";
 import {
@@ -33,7 +34,19 @@ import {
   useUnit,
 } from "../../lib/store";
 import type { Clip, Share } from "../../lib/store";
-import { TeamSettingsRow } from "../team/team-settings";
+import { ProfileCard } from "../team/team-settings";
+
+function Row({ icon, label, children }: { icon: ReactNode; label: string; children?: ReactNode }) {
+  return (
+    <div className="flex min-h-14 items-center gap-3 pl-3.5 pr-3">
+      {icon}
+      <span className="flex-1 text-[15px]">{label}</span>
+      {children}
+    </div>
+  );
+}
+
+const iconClass = "size-[18px] shrink-0 text-zinc-700";
 
 export function SettingsPage() {
   const shares = useShares();
@@ -43,112 +56,51 @@ export function SettingsPage() {
   const showErrors = useShowErrors();
   const auth = useAuth();
   const navigate = useNavigate();
+  const signedInAccount = auth.status === "signed-in" && !!auth.email;
 
   return (
     <Page>
       <BackHeader to="/" label="Back to library" title="Settings" />
       <div className="flex flex-col gap-[18px] pt-2">
+        <ProfileCard />
+
         <section className="flex flex-col gap-1.5">
-          <SectionLabel>Sharing</SectionLabel>
+          <SectionLabel>Preferences</SectionLabel>
           <ListCard>
-            <Link
-              to="/settings/shared"
-              className="flex min-h-14 items-center gap-3 pl-3.5 pr-3 hover:bg-zinc-50"
-            >
-              <Link2 className="size-[18px] text-zinc-700" />
-              <span className="flex-1 text-[15px]">Shared links</span>
-              <span className="text-[13px] text-muted-foreground">
-                {shares ? `${shares.length} live` : ""}
-              </span>
-              <ChevronRight className="size-4 text-zinc-500" />
-            </Link>
-          </ListCard>
-        </section>
-
-        <TeamSettingsRow />
-
-        {auth.status === "signed-in" && auth.email && (
-          <section className="flex flex-col gap-1.5">
-            <SectionLabel>Account</SectionLabel>
-            <ListCard>
-              <div className="flex min-h-14 items-center gap-3 pl-3.5 pr-3">
-                <span className="min-w-0 flex-1 truncate text-[15px]">{auth.email}</span>
-              </div>
-              <button
-                type="button"
-                onClick={async () => {
-                  await signOut();
-                  navigate("/");
-                }}
-                className="flex min-h-14 w-full items-center gap-3 pl-3.5 pr-3 text-left text-[15px] text-red-700 hover:bg-red-50"
+            <Row icon={<Ruler className={iconClass} />} label="Height units">
+              <ToggleGroup
+                type="single"
+                aria-label="Height units"
+                value={unit}
+                onValueChange={(v) => v && setUnit(v as HeightUnit)}
+                className="grid w-24 grid-cols-2 gap-0.5 rounded-[9px] bg-black/[0.07] p-[3px]"
               >
-                <LogOut className="size-[18px]" />
-                Sign out
-              </button>
-            </ListCard>
-          </section>
-        )}
-
-        <section className="flex flex-col gap-1.5">
-          <SectionLabel>Storage</SectionLabel>
-          <ListCard>
-            <div className="flex min-h-14 items-center gap-3 pl-3.5 pr-3">
-              <HardDrive className="size-[18px] text-zinc-700" />
-              <span className="flex-1 text-[15px]">Videos stored</span>
-              <span className="font-mono text-[13px] text-muted-foreground tabular-nums">
-                {usage === undefined
-                  ? "…"
-                  : usage
-                    ? `${fileSize(usage.bytes)} · ${plural(usage.videos, "video")}`
-                    : "—"}
-              </span>
-            </div>
-          </ListCard>
-          {!!pendingUsage?.videos && (
-            <p className="px-1 text-xs text-muted-foreground">
-              {fileSize(pendingUsage.bytes)} on this device for {plural(pendingUsage.videos, "video")}.
-              Vertlab frees this space after syncing or deleting the clips.
-            </p>
-          )}
-        </section>
-
-        <section className="flex flex-col gap-1.5">
-          <SectionLabel>Units</SectionLabel>
-          <ToggleGroup
-            type="single"
-            aria-label="Height units"
-            value={unit}
-            onValueChange={(v) => v && setUnit(v as HeightUnit)}
-            className="grid w-full grid-cols-2 gap-1 rounded-xl bg-black/[0.07] p-1"
-          >
-            {(
-              [
-                ["in", "Inches"],
-                ["cm", "Centimeters"],
-              ] as const
-            ).map(([value, label]) => (
-              <ToggleGroupItem
-                key={value}
-                value={value}
-                className="h-10 rounded-[9px]! text-[13px] font-semibold text-zinc-600 hover:bg-transparent data-[state=on]:bg-white data-[state=on]:text-foreground data-[state=on]:shadow-sm"
-              >
-                {label}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-        </section>
-
-        <section className="flex flex-col gap-1.5">
-          <SectionLabel>Results</SectionLabel>
-          <ListCard>
+                {(
+                  [
+                    ["in", "in", "Inches"],
+                    ["cm", "cm", "Centimeters"],
+                  ] as const
+                ).map(([value, label, name]) => (
+                  <ToggleGroupItem
+                    key={value}
+                    value={value}
+                    aria-label={name}
+                    className="h-7 min-w-0 rounded-[7px]! px-0 text-[13px] font-semibold text-zinc-600 hover:bg-transparent data-[state=on]:bg-white data-[state=on]:text-foreground data-[state=on]:shadow-sm"
+                  >
+                    {label}
+                  </ToggleGroupItem>
+                ))}
+              </ToggleGroup>
+            </Row>
             <label
               htmlFor="show-errors"
               className="flex min-h-14 cursor-pointer items-center gap-3 py-2.5 pl-3.5 pr-3"
             >
+              <Diff className={iconClass} />
               <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <span className="text-[15px]">Show error ranges</span>
                 <span className="text-xs text-muted-foreground">
-                  Adds ± to each result, based on the video's frame rate.
+                  Adds ± based on the video's frame rate
                 </span>
               </span>
               <Switch
@@ -160,23 +112,71 @@ export function SettingsPage() {
           </ListCard>
         </section>
 
-        <section className="flex flex-col items-start gap-2">
-          <SectionLabel>Diagnostics</SectionLabel>
-          <p className="px-1 text-xs text-muted-foreground">
-            Send the latest 300 upload and playback events to help diagnose a problem.
-          </p>
-          <ErrorReport />
+        <section className="flex flex-col gap-1.5">
+          <SectionLabel>Your data</SectionLabel>
+          <ListCard>
+            <Link to="/settings/shared" className="block hover:bg-zinc-50">
+              <Row icon={<Link2 className={iconClass} />} label="Shared links">
+                <span className="text-[13px] text-muted-foreground">
+                  {shares ? `${shares.length} live` : ""}
+                </span>
+                <ChevronRight className="size-4 text-zinc-500" />
+              </Row>
+            </Link>
+            <Row icon={<HardDrive className={iconClass} />} label="Storage">
+              <span className="text-[13px] text-muted-foreground tabular-nums">
+                {usage === undefined
+                  ? "…"
+                  : usage
+                    ? `${fileSize(usage.bytes)} · ${plural(usage.videos, "video")}`
+                    : "—"}
+              </span>
+            </Row>
+          </ListCard>
+          {!!pendingUsage?.videos && (
+            <p className="px-1 text-xs text-muted-foreground">
+              {fileSize(pendingUsage.bytes)} on this device for {plural(pendingUsage.videos, "video")}.
+              Vertlab frees this space after syncing or deleting the clips.
+            </p>
+          )}
         </section>
 
         <section className="flex flex-col gap-1.5">
-          <SectionLabel>Labs</SectionLabel>
+          <SectionLabel>
+            Labs
+            <span className="ml-2 rounded-full bg-violet-100 px-[7px] py-0.5 align-[1px] text-[10.5px] font-semibold normal-case tracking-[0.02em] text-violet-700">
+              Experimental
+            </span>
+          </SectionLabel>
           <ListCard>
             <SuggestKeyframesSetting />
           </ListCard>
-          <p className="px-1 text-xs text-muted-foreground">
-            Experiments that may change or go away.
-          </p>
         </section>
+
+        {signedInAccount && (
+          <section className="flex flex-col gap-1.5">
+            <SectionLabel>Help</SectionLabel>
+            <ListCard>
+              <ErrorReportRow />
+            </ListCard>
+          </section>
+        )}
+
+        {signedInAccount && (
+          <ListCard>
+            <button
+              type="button"
+              onClick={async () => {
+                await signOut();
+                navigate("/");
+              }}
+              className="flex min-h-14 w-full items-center justify-center gap-2 text-[15px] font-medium text-red-700 hover:bg-red-50"
+            >
+              <LogOut className="size-[18px]" />
+              Sign out
+            </button>
+          </ListCard>
+        )}
       </div>
     </Page>
   );

@@ -3,7 +3,7 @@
 // (settings page, analyzer, App routes).
 import { useSyncExternalStore } from "react";
 import { Link } from "react-router";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, FlaskConical } from "lucide-react";
 import { Switch } from "../../components/ui/switch";
 
 const KEY = "vertlab.labs.suggestKeyframes";
@@ -50,11 +50,11 @@ export function SuggestKeyframesSetting() {
         htmlFor="suggest-keyframes"
         className="flex min-h-14 cursor-pointer items-center gap-3 py-2.5 pl-3.5 pr-3"
       >
+        <FlaskConical className="size-[18px] shrink-0 text-zinc-700" />
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="text-[15px]">Suggest keyframes</span>
           <span className="text-xs text-muted-foreground">
-            Finds likely frames for each event. You flip between 4 and pick
-            the right one.
+            Pick from 4 likely frames per event
           </span>
         </span>
         <Switch
@@ -66,7 +66,7 @@ export function SuggestKeyframesSetting() {
       {on && (
         <Link
           to="/labs/keyframe-accuracy"
-          className="flex min-h-12 items-center gap-3 pl-3.5 pr-3 text-[15px] hover:bg-zinc-50"
+          className="flex min-h-12 items-center gap-3 pl-[46px] pr-3 text-[15px] hover:bg-zinc-50"
         >
           <span className="flex-1">Test accuracy on your clips</span>
           <ChevronRight className="size-4 text-zinc-500" />

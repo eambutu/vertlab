@@ -194,6 +194,17 @@ async function teammates(): Promise<Map<string, Teammate>> {
   return new Map((data as ProfileRow[]).map((r) => [r.user_id, toProfile(r)]));
 }
 
+/** Coaches on your team, other than you. */
+export async function loadCoaches(): Promise<Teammate[]> {
+  if (!supabase) return [];
+  const auth = getAuth();
+  const me = auth.status === "signed-in" ? auth.userId : undefined;
+  const { data, error } = await supabase.from("profiles")
+    .select("user_id, display_name, role, member").eq("member", true).eq("role", "coach");
+  if (error) throw error;
+  return (data as ProfileRow[]).map(toProfile).filter((p) => p.userId !== me);
+}
+
 export async function loadTeam(): Promise<TeamView> {
   if (!supabase) return { clips: [], people: [] };
   const auth = getAuth();
