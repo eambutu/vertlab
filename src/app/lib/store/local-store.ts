@@ -11,6 +11,7 @@ import type {
   SharedClip,
   SharedView,
   ShowcaseOptions,
+  LastWeight,
 } from "./types";
 import { defaultExercise } from "../exercise-types";
 import { validateVideo } from "./upload";
@@ -148,6 +149,12 @@ export class LocalClipStore implements ClipStore {
     return (await this.listClips()).map(clip => clip.mode).filter(mode => mode.startsWith("custom:"));
   }
 
+  async lastWeight(mode: string, excludeId?: string): Promise<LastWeight | undefined> {
+    const clip = (await this.listClips()).find(c => c.id !== excludeId && c.mode === mode
+      && c.collection !== "showcase" && c.weight != null && c.weightUnit);
+    return clip ? { weight: clip.weight!, unit: clip.weightUnit!, createdAt: clip.createdAt } : undefined;
+  }
+
   async listClips(): Promise<Clip[]> {
     const db = await this.db();
     const clips = await reqToPromise<Clip[]>(
@@ -198,7 +205,11 @@ export class LocalClipStore implements ClipStore {
     const tx = db.transaction("clips", "readwrite");
     const store = tx.objectStore("clips");
     const clip = await reqToPromise<Clip | undefined>(store.get(id));
-    if (clip) store.put({ ...clip, ...patch });
+    if (clip) {
+      const next: Record<string, unknown> = { ...clip, ...patch };
+      for (const key of Object.keys(next)) if (next[key] === null) delete next[key];
+      store.put(next);
+    }
     await txDone(tx);
     this.emit();
   }

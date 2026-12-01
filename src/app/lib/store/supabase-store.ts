@@ -12,6 +12,7 @@ import type {
   SharedView,
   ShowcaseOptions,
   StorageUsage,
+  LastWeight,
 } from "./types";
 import { getAuth, subscribeAuth } from "../auth";
 import { changeJob, getJob, getJobVideo, listJobs, type ClipJob, type PendingVideo } from "./clip-outbox";
@@ -75,6 +76,8 @@ interface ClipRow {
   showcase_kind?: "mine" | "reference" | null;
   credit?: string | null;
   source_clip_id?: string | null;
+  weight?: number | null;
+  weight_unit?: "lb" | "kg" | null;
 }
 
 interface ShareRow {
@@ -87,12 +90,12 @@ interface ShareRow {
 }
 
 const CLIP_COLUMNS =
-  "id, user_id, created_at, day, title, mode, keyframes, fps, duration, width, height, summary, starred, poster, video_path, collection, showcase_kind, credit, source_clip_id";
+  "id, user_id, created_at, day, title, mode, keyframes, fps, duration, width, height, summary, starred, poster, video_path, collection, showcase_kind, credit, source_clip_id, weight, weight_unit";
 
-const LIST_COLUMNS = "id, created_at, updated_at, day, title, mode, keyframes, fps, duration, width, height, summary, starred, video_path, collection, showcase_kind, credit, source_clip_id";
+const LIST_COLUMNS = "id, created_at, updated_at, day, title, mode, keyframes, fps, duration, width, height, summary, starred, video_path, collection, showcase_kind, credit, source_clip_id, weight, weight_unit";
 
 /** Clip fields whose column name differs. */
-const COLUMN_NAMES: Record<string, string> = { showcaseKind: "showcase_kind" };
+const COLUMN_NAMES: Record<string, string> = { showcaseKind: "showcase_kind", weightUnit: "weight_unit" };
 
 function toColumns(patch: Record<string, unknown>) {
   return Object.fromEntries(Object.entries(patch).map(([key, value]) =>
@@ -224,6 +227,7 @@ export class SupabaseClipStore implements ClipStore {
       starred: r.starred,
       poster: r.poster ?? undefined,
       videoStatus: r.video_path ? "ready" : "failed",
+      ...(r.weight != null && r.weight_unit ? { weight: Number(r.weight), weightUnit: r.weight_unit } : {}),
       ...(r.collection === "showcase" ? {
         collection: "showcase" as const,
         showcaseKind: r.showcase_kind ?? "mine",
@@ -793,6 +797,7 @@ export class SupabaseClipStore implements ClipStore {
       collection: "showcase", showcase_kind: kind,
       credit: kind === "reference" ? credit?.trim() || null : null,
       source_clip_id: id,
+      weight: source.weight ?? null, weight_unit: source.weight != null ? source.weightUnit ?? null : null,
     }).select(CLIP_COLUMNS).single();
     if (inserted.error) {
       await this.removeVideos([to]).catch(() => {});
@@ -900,6 +905,19 @@ export class SupabaseClipStore implements ClipStore {
       .order("updated_at", { ascending: false }).limit(100);
     if (error) throw error;
     return this.userId === userId ? data.map(row => row.mode) : [];
+  }
+
+  async lastWeight(mode: string, excludeId?: string): Promise<LastWeight | undefined> {
+    const userId = this.localUser();
+    let query = this.sb.from("clips").select("id, created_at, weight, weight_unit")
+      .eq("user_id", userId).eq("mode", mode).eq("collection", "library").not("weight", "is", null)
+      .order("created_at", { ascending: false }).limit(2);
+    if (excludeId) query = query.neq("id", excludeId);
+    const { data, error } = await query;
+    if (error) throw error;
+    if (this.userId !== userId) return undefined;
+    const row = data.find(r => r.weight != null && r.weight_unit);
+    return row ? { weight: Number(row.weight), unit: row.weight_unit, createdAt: Date.parse(row.created_at) } : undefined;
   }
 
   async listShares(): Promise<Share[]> {

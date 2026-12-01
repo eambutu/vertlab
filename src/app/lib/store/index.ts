@@ -4,7 +4,7 @@ import type { HeightUnit } from "../metrics";
 import { LocalClipStore } from "./local-store";
 import { SupabaseClipStore } from "./supabase-store";
 import { supabase, SUPABASE_ANON_KEY, SUPABASE_URL } from "../supabase";
-import type { Clip, ClipStore, Share, StorageUsage } from "./types";
+import type { Clip, ClipStore, Share, StorageUsage, WeightUnit } from "./types";
 
 export type * from "./types";
 export { localDay } from "./local-store";
@@ -129,6 +129,39 @@ export function useUnit(): HeightUnit {
     },
     readUnit,
     () => "in",
+  );
+}
+
+/* ---------- Weight units setting (per device) ---------- */
+
+const WEIGHT_UNIT_KEY = "vertlab.weightUnit";
+const weightUnitListeners = new Set<() => void>();
+
+function readWeightUnit(): WeightUnit {
+  try {
+    return localStorage.getItem(WEIGHT_UNIT_KEY) === "kg" ? "kg" : "lb";
+  } catch {
+    return "lb";
+  }
+}
+
+export function setWeightUnit(unit: WeightUnit) {
+  try {
+    localStorage.setItem(WEIGHT_UNIT_KEY, unit);
+  } catch {
+    /* localStorage unavailable */
+  }
+  weightUnitListeners.forEach((l) => l());
+}
+
+export function useWeightUnit(): WeightUnit {
+  return useSyncExternalStore(
+    (l) => {
+      weightUnitListeners.add(l);
+      return () => weightUnitListeners.delete(l);
+    },
+    readWeightUnit,
+    () => "lb",
   );
 }
 

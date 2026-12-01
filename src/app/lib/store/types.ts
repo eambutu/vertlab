@@ -31,6 +31,18 @@ export interface Clip {
   credit?: string;
   /** Showcase only: the library clip it was copied from, while that still exists. */
   sourceClipId?: string;
+  /** Load lifted for this jump, in the unit it was entered in. Unset for bodyweight. */
+  weight?: number;
+  weightUnit?: WeightUnit;
+}
+
+export type WeightUnit = "lb" | "kg";
+
+/** The load used on an earlier clip of the same exercise. */
+export interface LastWeight {
+  weight: number;
+  unit: WeightUnit;
+  createdAt: number;
 }
 
 export type ShowcaseKind = "mine" | "reference";
@@ -40,7 +52,11 @@ export interface ShowcaseOptions {
   credit?: string;
 }
 
-export type ClipPatch = Partial<
+export type ClipPatch = {
+  /** Null clears the weight (bodyweight). */
+  weight?: number | null;
+  weightUnit?: WeightUnit | null;
+} & Partial<
   Pick<
     Clip,
     | "mode"
@@ -111,6 +127,8 @@ export interface ClipStore {
   cachedLibraryPage?(from: string): Promise<LibraryPage | undefined>;
 
   recentCustomModes(): Promise<string[]>;
+  /** The weight on the newest other library clip of this exercise that has one. */
+  lastWeight(mode: string, excludeId?: string): Promise<LastWeight | undefined>;
   listClips(): Promise<Clip[]>;
   getClip(id: string): Promise<Clip | undefined>;
   createClip(file: File): Promise<Clip>;

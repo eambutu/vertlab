@@ -1,6 +1,6 @@
 import { Link, useNavigate } from "react-router";
 import type { ReactNode } from "react";
-import { ChevronRight, Copy, Diff, HardDrive, Link2, Link2Off, LogOut, Ruler } from "lucide-react";
+import { ChevronRight, Copy, Diff, Dumbbell, HardDrive, Link2, Link2Off, LogOut, Ruler } from "lucide-react";
 import { signOut, useAuth } from "../../lib/auth";
 import { toast } from "sonner";
 import { ToggleGroup, ToggleGroupItem } from "../ui/toggle-group";
@@ -24,6 +24,7 @@ import {
   displayUrl,
   setShowErrors,
   setUnit,
+  setWeightUnit,
   shareUrl,
   store,
   useClips,
@@ -32,8 +33,9 @@ import {
   useShowErrors,
   useStorageUsage,
   useUnit,
+  useWeightUnit,
 } from "../../lib/store";
-import type { Clip, Share } from "../../lib/store";
+import type { Clip, Share, WeightUnit } from "../../lib/store";
 import { ProfileCard } from "../team/team-settings";
 
 function Row({ icon, label, children }: { icon: ReactNode; label: string; children?: ReactNode }) {
@@ -46,6 +48,34 @@ function Row({ icon, label, children }: { icon: ReactNode; label: string; childr
   );
 }
 
+function UnitToggle({ label, value, onChange, options }: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  options: [value: string, label: string, name: string][];
+}) {
+  return (
+    <ToggleGroup
+      type="single"
+      aria-label={label}
+      value={value}
+      onValueChange={(v) => v && onChange(v)}
+      className="grid w-24 grid-cols-2 gap-0.5 rounded-[9px] bg-black/[0.07] p-[3px]"
+    >
+      {options.map(([v, text, name]) => (
+        <ToggleGroupItem
+          key={v}
+          value={v}
+          aria-label={name}
+          className="h-7 min-w-0 rounded-[7px]! px-0 text-[13px] font-semibold text-zinc-600 hover:bg-transparent data-[state=on]:bg-white data-[state=on]:text-foreground data-[state=on]:shadow-sm"
+        >
+          {text}
+        </ToggleGroupItem>
+      ))}
+    </ToggleGroup>
+  );
+}
+
 const iconClass = "size-[18px] shrink-0 text-zinc-700";
 
 export function SettingsPage() {
@@ -53,6 +83,7 @@ export function SettingsPage() {
   const usage = useStorageUsage();
   const pendingUsage = usePendingStorageUsage();
   const unit = useUnit();
+  const weightUnit = useWeightUnit();
   const showErrors = useShowErrors();
   const auth = useAuth();
   const navigate = useNavigate();
@@ -68,29 +99,26 @@ export function SettingsPage() {
           <SectionLabel>Preferences</SectionLabel>
           <ListCard>
             <Row icon={<Ruler className={iconClass} />} label="Height units">
-              <ToggleGroup
-                type="single"
-                aria-label="Height units"
+              <UnitToggle
+                label="Height units"
                 value={unit}
-                onValueChange={(v) => v && setUnit(v as HeightUnit)}
-                className="grid w-24 grid-cols-2 gap-0.5 rounded-[9px] bg-black/[0.07] p-[3px]"
-              >
-                {(
-                  [
-                    ["in", "in", "Inches"],
-                    ["cm", "cm", "Centimeters"],
-                  ] as const
-                ).map(([value, label, name]) => (
-                  <ToggleGroupItem
-                    key={value}
-                    value={value}
-                    aria-label={name}
-                    className="h-7 min-w-0 rounded-[7px]! px-0 text-[13px] font-semibold text-zinc-600 hover:bg-transparent data-[state=on]:bg-white data-[state=on]:text-foreground data-[state=on]:shadow-sm"
-                  >
-                    {label}
-                  </ToggleGroupItem>
-                ))}
-              </ToggleGroup>
+                onChange={(v) => setUnit(v as HeightUnit)}
+                options={[
+                  ["in", "in", "Inches"],
+                  ["cm", "cm", "Centimeters"],
+                ]}
+              />
+            </Row>
+            <Row icon={<Dumbbell className={iconClass} />} label="Weight units">
+              <UnitToggle
+                label="Weight units"
+                value={weightUnit}
+                onChange={(v) => setWeightUnit(v as WeightUnit)}
+                options={[
+                  ["lb", "lb", "Pounds"],
+                  ["kg", "kg", "Kilograms"],
+                ]}
+              />
             </Row>
             <label
               htmlFor="show-errors"

@@ -6,7 +6,8 @@ import { buttonVariants } from "../ui/button";
 import { shortDuration } from "../../lib/format";
 import { formatHeadline, modeTitle } from "../../lib/metrics";
 import type { HeightUnit } from "../../lib/metrics";
-import type { Clip, SharedClip } from "../../lib/store";
+import { useWeightUnit, type Clip, type SharedClip } from "../../lib/store";
+import { formatWeight } from "../../lib/weight";
 
 /** Warm off-white page shell shared by the library, settings and viewer. */
 export function Page({
@@ -185,6 +186,12 @@ export function clipSubline(clip: Clip | SharedClip): string {
   return `${n} keyframe${n === 1 ? "" : "s"}`;
 }
 
+function WeightMark({ clip }: { clip: Clip }) {
+  const weightUnit = useWeightUnit();
+  const text = formatWeight(clip, weightUnit);
+  return text ? <span className="font-normal text-muted-foreground">· {text}</span> : null;
+}
+
 /** The same row opens an editable clip or a read-only shared jump. */
 export function ClipRowLink({ clip, unit, to, children, badge }: {
   clip: Clip | SharedClip;
@@ -202,6 +209,7 @@ export function ClipRowLink({ clip, unit, to, children, badge }: {
       <span className="flex min-w-0 flex-1 flex-col gap-[3px]">
         <span className="flex items-center gap-1.5 text-sm font-medium">
           {modeLabel(clip)}
+          {owned && <WeightMark clip={owned} />}
           {owned?.starred && <StarMark />}
         </span>
         {badge}
