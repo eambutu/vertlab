@@ -349,8 +349,8 @@ export function formatStat(
 
 export const MODE_LABELS: Record<string, string> = {
   compare: "Compare",
-  "approach-jump": "Approach",
-  "depth-jump": "Depth",
+  "approach-jump": "Approach jump",
+  "depth-jump": "Depth jump",
   "ten-five-rsi": "10-5 RSI",
   [CUSTOM_MODE]: "Custom",
 };
