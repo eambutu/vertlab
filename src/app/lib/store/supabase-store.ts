@@ -23,6 +23,7 @@ import { newLocalClip } from "./local-store";
 import {
   describeUploadError,
   logUpload,
+  STORAGE_LIMIT_MESSAGE,
   validateVideo,
   videoExtension,
   VideoUploadError,
@@ -421,8 +422,19 @@ export class SupabaseClipStore implements ClipStore {
     };
   }
 
+  /** Refuses a video that would take the account past its quota. Skipped offline. */
+  private async checkQuota(file: File) {
+    const usage = await this.storageUsage();
+    if (!usage?.quota) return;
+    const pending = await this.pendingStorageUsage().catch(() => ({ bytes: 0 }));
+    if (usage.bytes + pending.bytes + file.size > usage.quota) {
+      throw new VideoUploadError("storage limit", STORAGE_LIMIT_MESSAGE);
+    }
+  }
+
   async createClip(file: File): Promise<Clip> {
     const contentType = validateVideo(file, true);
+    await this.checkQuota(file);
     const userId = this.localUser();
     const scope = this.scope(userId);
     const clip = newLocalClip(file, "queued");
@@ -438,13 +450,21 @@ export class SupabaseClipStore implements ClipStore {
 
   async storageUsage(): Promise<StorageUsage | null> {
     if (!navigator.onLine) return null;
-    const { data, error } = await this.sb.rpc("storage_usage");
+    const [{ data, error }, quota] = await Promise.all([
+      this.sb.rpc("storage_usage"),
+      this.sb.rpc("storage_quota"),
+    ]);
     if (error) {
       console.warn("[vertlab] storage usage unavailable", error);
       return null;
     }
     const row = (data as { bytes: number | string; videos: number | string }[])[0];
-    return { bytes: Number(row?.bytes ?? 0), videos: Number(row?.videos ?? 0) };
+    return {
+      bytes: Number(row?.bytes ?? 0),
+      videos: Number(row?.videos ?? 0),
+      // Older databases have no quota function; treat that as no limit.
+      ...(quota.error || quota.data == null ? {} : { quota: Number(quota.data) }),
+    };
   }
 
   async pendingStorageUsage(): Promise<StorageUsage> {

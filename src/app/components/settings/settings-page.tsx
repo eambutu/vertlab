@@ -156,7 +156,9 @@ export function SettingsPage() {
                 {usage === undefined
                   ? "…"
                   : usage
-                    ? `${fileSize(usage.bytes)} · ${plural(usage.videos, "video")}`
+                    ? usage.quota
+                      ? `${fileSize(usage.bytes)} of ${fileSize(usage.quota)} · ${plural(usage.videos, "video")}`
+                      : `${fileSize(usage.bytes)} · ${plural(usage.videos, "video")}`
                     : "—"}
               </span>
             </Row>

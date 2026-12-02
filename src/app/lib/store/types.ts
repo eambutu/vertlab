@@ -76,6 +76,8 @@ export type ClipPatch = {
 export interface StorageUsage {
   bytes: number;
   videos: number;
+  /** Bytes this account may store in the cloud, when there is a limit. */
+  quota?: number;
 }
 
 export interface Share {
