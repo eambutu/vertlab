@@ -1,0 +1,35 @@
+{
+  "generated": "2026-11-30",
+  "note": "Medians from usable Deficit Diagnoses by approach vertical. Swap this file to refresh the standards, the charts and the deficit logic together.",
+  "athletes": 3644,
+  "range": { "min": 20, "max": 50 },
+  "groups": [
+    { "name": "Under 24\"", "x": 20, "n": 315, "std": 17, "gain": 3, "sq": 1.08, "cl": 0.67, "rsi": 2, "rsiN": 36 },
+    { "name": "24–29\"", "x": 27, "n": 1018, "std": 23, "gain": 4, "sq": 1.32, "cl": 0.84, "rsi": 2.2, "rsiN": 168 },
+    { "name": "30–34\"", "x": 32, "n": 1416, "std": 27, "gain": 5, "sq": 1.54, "cl": 1, "rsi": 2.5, "rsiN": 315 },
+    { "name": "35–39\"", "x": 36, "n": 710, "std": 30, "gain": 6, "sq": 1.73, "cl": 1.13, "rsi": 2.8, "rsiN": 183 },
+    { "name": "40\"+", "x": 41, "n": 185, "std": 35, "gain": 7, "sq": 1.97, "cl": 1.25, "rsi": 3.1, "rsiN": 65 }
+  ],
+  "thp50": {
+    "name": "50\" THP",
+    "x": 50,
+    "n": 4,
+    "gain": 7,
+    "sq": 2.55,
+    "cl": 1.63,
+    "rsi": 3.46,
+    "rsiN": 4,
+    "note": "Median of four THP athletes with a 50-inch approach"
+  },
+  "rsiEntered": 767,
+  "histogram": {
+    "15": 18, "16": 8, "17": 8, "18": 22, "19": 19, "20": 62, "21": 29, "22": 78, "23": 45,
+    "24": 106, "25": 160, "26": 148, "27": 147, "28": 248, "29": 182, "30": 421, "31": 210,
+    "32": 313, "33": 240, "34": 251, "35": 231, "36": 204, "37": 122, "38": 102, "39": 59,
+    "40": 85, "41": 19, "42": 24, "43": 15, "44": 14, "45": 11, "46": 4, "47": 4, "48": 1,
+    "49": 1, "50": 11
+  },
+  "histogramTotal": 3644,
+  "histogramBelowRange": 22,
+  "percentiles": { "median": 31, "top10": 37, "top1": 44 }
+}

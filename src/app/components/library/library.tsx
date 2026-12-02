@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { Link, useNavigate } from "react-router";
 import {
+  BarChart3,
   MoreHorizontal,
   Plus,
   RotateCw,
@@ -34,6 +35,7 @@ import type { UploaderProps } from "../uploader";
 import { ShareClipDrawer, ShareDayDrawer } from "../share/share-drawers";
 import { DeleteClipDialog } from "./delete-clip-dialog";
 import { ShowcaseDrawer } from "../showcase/showcase-drawer";
+import { STANDARDS } from "../../lib/standards";
 import {
   ClipRowLink,
   ClipThumb,
@@ -68,6 +70,25 @@ function ShowcaseLink({ clips }: { clips: Clip[] | undefined }) {
           ))}
         </span>
       )}
+      <ChevronRight className="size-4 text-zinc-400" />
+    </Link>
+  );
+}
+
+/** Entry to the jump standards ladder. */
+function StandardsLink() {
+  return (
+    <Link
+      to="/standards"
+      className="mt-2 flex items-center gap-3 rounded-2xl border border-black/8 bg-white px-3.5 py-3 hover:bg-zinc-50"
+    >
+      <span className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-zinc-900 text-orange-400">
+        <BarChart3 className="size-[22px]" />
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="text-[15px] font-semibold">Standards</span>
+        <span className="truncate text-xs text-muted-foreground">Your jumps vs. {STANDARDS.athletes.toLocaleString()} athletes</span>
+      </span>
       <ChevronRight className="size-4 text-zinc-400" />
     </Link>
   );
@@ -432,6 +453,7 @@ export function Library() {
       </header>
 
       <ShowcaseLink clips={showcase} />
+      <StandardsLink />
 
       {isCloudBacked && !online && (
         <p role="status" className="px-1 pt-2 text-sm text-muted-foreground">
