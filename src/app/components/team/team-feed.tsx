@@ -82,8 +82,8 @@ export function TeamFeed({ intro }: { intro?: "athlete" | "coach" }) {
   if (me && !me.member) {
     return (
       <div className="rounded-2xl border border-dashed border-black/15 p-6 text-center text-sm text-muted-foreground">
-        The team showcase is for people with an invite. Ask a teammate or your
-        coach for an invite link.
+        The team showcase is for people on a team. Ask a teammate or your coach
+        for an invite link, or start a team in Settings → Team.
       </div>
     );
   }
