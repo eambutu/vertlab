@@ -160,6 +160,11 @@ export class SupabaseClipStore implements ClipStore {
       this.libraryRequest = undefined;
       this.signedUrls.clear();
       resume();
+      if (userId) {
+        window.setTimeout(() => {
+          if (this.userId === userId) void this.sweepOrphanVideos().catch(() => {});
+        }, 30_000);
+      }
     };
     subscribeAuth(accountChanged);
     this.channel?.addEventListener("message", ({ data }) => {
@@ -465,6 +470,44 @@ export class SupabaseClipStore implements ClipStore {
       // Older databases have no quota function; treat that as no limit.
       ...(quota.error || quota.data == null ? {} : { quota: Number(quota.data) }),
     };
+  }
+
+  /**
+   * Removes this account's video files that no clip uses, at most once a week
+   * per device. Files still queued on this device are never touched.
+   */
+  async sweepOrphanVideos() {
+    const userId = this.userId;
+    if (!userId || !navigator.onLine) return;
+    const key = `vertlab.orphanSweep.${userId}`;
+    try {
+      if (Date.now() - Number(localStorage.getItem(key) ?? 0) < 7 * 24 * 3600_000) return;
+      localStorage.setItem(key, String(Date.now()));
+    } catch {
+      return;
+    }
+    const { data, error } = await this.sb.rpc("orphan_videos");
+    if (error || this.userId !== userId) return;
+    const queued = new Set((await listJobs(this.scope(userId))).flatMap((job) =>
+      [job.video?.path, ...(job.deletePaths ?? [])].filter(Boolean) as string[]));
+    const paths = (data as { name: string }[]).map((row) => row.name).filter((p) => !queued.has(p));
+    if (!paths.length) return;
+    const removed = await this.sb.storage.from(BUCKET).remove(paths);
+    logUpload("orphan videos removed", { count: paths.length, failed: !!removed.error });
+  }
+
+  /** Deletes the account, its videos and everything queued on this device, then signs out. */
+  async deleteAccount() {
+    const userId = this.localUser();
+    const scope = this.scope(userId);
+    this.syncController?.abort();
+    const { error } = await this.sb.functions.invoke("delete-account", { method: "POST" });
+    if (error) throw error;
+    for (const job of await listJobs(scope).catch(() => [] as ClipJob[])) {
+      await changeJob(scope, job.id, () => undefined).catch(() => {});
+      void clearPreviews(job.id).catch(() => {});
+    }
+    await this.sb.auth.signOut({ scope: "local" });
   }
 
   async pendingStorageUsage(): Promise<StorageUsage> {

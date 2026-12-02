@@ -311,3 +311,6 @@ s3_secret_key = "env(S3_SECRET_KEY)"
 # Public share links are opened by people who aren't signed in.
 [functions.share-view]
 verify_jwt = false
+
+[functions.delete-account]
+verify_jwt = true

@@ -37,6 +37,7 @@ import {
 } from "../../lib/store";
 import type { Clip, Share, WeightUnit } from "../../lib/store";
 import { ProfileCard } from "../team/team-settings";
+import { DeleteAccountRow } from "./delete-account";
 
 function Row({ icon, label, children }: { icon: ReactNode; label: string; children?: ReactNode }) {
   return (
@@ -205,6 +206,12 @@ export function SettingsPage() {
               <LogOut className="size-[18px]" />
               Sign out
             </button>
+          </ListCard>
+        )}
+
+        {signedInAccount && (
+          <ListCard>
+            <DeleteAccountRow />
           </ListCard>
         )}
       </div>
