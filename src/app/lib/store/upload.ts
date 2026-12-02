@@ -21,10 +21,13 @@ export function videoContentType(file: File) {
 }
 
 export class VideoUploadError extends Error {
-  constructor(readonly failureKind: "empty file" | "format" | "file size" | "missing video", message: string) {
+  constructor(readonly failureKind: "empty file" | "format" | "file size" | "missing video" | "storage limit", message: string) {
     super(message);
   }
 }
+
+export const STORAGE_LIMIT_MESSAGE =
+  "You've reached your storage limit. Delete clips you no longer need to make room.";
 
 function mib(bytes: number) {
   return (bytes / (1024 * 1024)).toFixed(1);
@@ -78,6 +81,9 @@ export function describeUploadError(error: unknown) {
   } else if (status === 401) {
     reason = "Your session expired. Sign in again and retry.";
     failureKind = "authentication";
+  } else if (status === 403 && /row-level security/i.test(body)) {
+    reason = STORAGE_LIMIT_MESSAGE;
+    failureKind = "storage limit";
   } else if (status === 403) {
     reason = "Cloud storage denied the upload. Check your account access and retry.";
     failureKind = "permissions";
