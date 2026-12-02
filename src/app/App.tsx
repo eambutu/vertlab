@@ -10,6 +10,7 @@ import {
 import { SharedPage } from "./components/viewer/shared-page";
 import { RequireAuth } from "./components/auth/require-auth";
 import { ShowcasePage } from "./components/showcase/showcase-page";
+import { StandardsPage } from "./components/standards/standards-page";
 import { HomeRoute } from "./components/team/home-route";
 import { JoinPage } from "./components/team/join-page";
 import { TeamClipPage } from "./components/team/team-clip-page";
@@ -31,6 +32,7 @@ export default function App() {
           <Route path="/join/:token" element={<JoinPage />} />
           <Route path="/clip/:id" element={<RequireAuth><ClipPage /></RequireAuth>} />
           <Route path="/showcase" element={<RequireAuth><ShowcasePage /></RequireAuth>} />
+          <Route path="/standards" element={<RequireAuth><StandardsPage /></RequireAuth>} />
           <Route path="/settings" element={<RequireAuth><SettingsPage /></RequireAuth>} />
           <Route path="/settings/team" element={<RequireAuth><TeamSettingsPage /></RequireAuth>} />
           <Route
