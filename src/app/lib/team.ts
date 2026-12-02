@@ -331,6 +331,37 @@ export async function acceptInvite(token: string): Promise<boolean> {
   return data === true;
 }
 
+/* ----------------------------------------------------------------- teams */
+
+export interface Team {
+  id: string;
+  name: string;
+}
+
+/** Your team, or null when you're not on one. */
+export async function loadMyTeam(): Promise<Team | null> {
+  if (!supabase) return null;
+  const { data, error } = await supabase.from("teams").select("id, name").maybeSingle();
+  if (error) throw error;
+  return data ? { id: data.id, name: data.name } : null;
+}
+
+/** Starts a team with you on it. Only for accounts that aren't on a team. */
+export async function createTeam(name: string): Promise<void> {
+  if (!supabase) throw new Error("Accounts aren't set up for this app.");
+  const { error } = await supabase.rpc("create_team", { p_name: name.trim().slice(0, 60) });
+  if (error) throw error;
+  if (loadedFor) await loadProfile(loadedFor);
+  teamChanged();
+}
+
+export async function renameTeam(id: string, name: string): Promise<void> {
+  if (!supabase) throw new Error("Accounts aren't set up for this app.");
+  const { error } = await supabase.from("teams").update({ name: name.trim().slice(0, 60) }).eq("id", id);
+  if (error) throw error;
+  teamChanged();
+}
+
 export function useTeammates(enabled: boolean): Teammate[] | undefined {
   const { view } = useTeam(enabled);
   return view?.people;

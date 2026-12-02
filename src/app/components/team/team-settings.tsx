@@ -9,7 +9,10 @@ import { BackHeader, ListCard, Page, SectionLabel } from "../library/parts";
 import { LinkField, copyLink } from "../share/link-field";
 import {
   createInvite,
+  createTeam,
   inviteUrl,
+  loadMyTeam,
+  renameTeam,
   listInvites,
   loadCoaches,
   nameOf,
@@ -18,7 +21,7 @@ import {
   useProfile,
   useTeam,
 } from "../../lib/team";
-import type { Invite, Role, Teammate } from "../../lib/team";
+import type { Invite, Role, Team, Teammate } from "../../lib/team";
 import { useAuth } from "../../lib/auth";
 
 function initials(name: string, email?: string) {
@@ -126,6 +129,86 @@ function NameField() {
   );
 }
 
+/** For accounts not on a team: name a new team and join it. */
+function StartTeam() {
+  const [name, setName] = useState("");
+  const [saving, setSaving] = useState(false);
+  return (
+    <section className="flex flex-col gap-1.5">
+      <SectionLabel>Your team</SectionLabel>
+      <form
+        className="flex flex-col gap-3 rounded-2xl border border-black/8 bg-white p-3.5"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          setSaving(true);
+          try {
+            await createTeam(name);
+            toast.success("Team started. Invite your athletes and coaches below.");
+          } catch (err) {
+            toast.error("Couldn't start a team", { description: err instanceof Error ? err.message : undefined });
+          } finally {
+            setSaving(false);
+          }
+        }}
+      >
+        <p className="text-[13px] leading-snug text-muted-foreground">
+          You're not on a team yet. Open an invite link from a teammate or coach
+          to join theirs, or start your own and invite people to it.
+        </p>
+        <Input
+          aria-label="Team name"
+          value={name}
+          maxLength={60}
+          placeholder="e.g. Westside Jumps"
+          onChange={(e) => setName(e.target.value)}
+          className="h-11 rounded-xl border-black/15 bg-white"
+        />
+        <Button type="submit" className="h-11 rounded-xl" disabled={saving || !name.trim()}>
+          {saving && <Loader2 className="size-4 animate-spin" />} Start a team
+        </Button>
+      </form>
+    </section>
+  );
+}
+
+function TeamNameField({ team, onSaved }: { team: Team; onSaved: (t: Team) => void }) {
+  const [name, setName] = useState(team.name);
+  const [saving, setSaving] = useState(false);
+  useEffect(() => { setName(team.name); }, [team.name]);
+  const dirty = name.trim() !== team.name;
+  return (
+    <form
+      className="flex items-center gap-2"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (!dirty) return;
+        setSaving(true);
+        try {
+          await renameTeam(team.id, name);
+          onSaved({ ...team, name: name.trim().slice(0, 60) });
+          toast.success("Team name saved");
+        } catch (err) {
+          toast.error("Couldn't save the team name", { description: err instanceof Error ? err.message : undefined });
+        } finally {
+          setSaving(false);
+        }
+      }}
+    >
+      <Input
+        aria-label="Team name"
+        value={name}
+        maxLength={60}
+        placeholder="Name your team"
+        onChange={(e) => setName(e.target.value)}
+        className="h-11 flex-1 rounded-xl border-black/15 bg-white"
+      />
+      <Button type="submit" className="h-11 rounded-xl px-4" disabled={!dirty || saving}>
+        {saving && <Loader2 className="size-4 animate-spin" />} Save
+      </Button>
+    </form>
+  );
+}
+
 /** /settings/team: your name, team members and invite links. */
 export function TeamSettingsPage() {
   const profile = useProfile();
@@ -134,6 +217,13 @@ export function TeamSettingsPage() {
   const [role, setRole] = useState<Role>("coach");
   const [creating, setCreating] = useState(false);
   const [fresh, setFresh] = useState<Invite | null>(null);
+  const [team, setTeam] = useState<Team | null>(null);
+  useEffect(() => {
+    if (!profile?.member) return;
+    let alive = true;
+    loadMyTeam().then((t) => { if (alive) setTeam(t); }, () => {});
+    return () => { alive = false; };
+  }, [profile?.member]);
 
   const reload = useCallback(() => {
     listInvites().then(setInvites, () => setInvites([]));
@@ -154,15 +244,17 @@ export function TeamSettingsPage() {
           <p className="px-1 text-xs text-muted-foreground">Shown on clips you add to the team showcase.</p>
         </section>
 
-        {profile && !profile.member && (
-          <p className="rounded-2xl border border-dashed border-black/15 p-5 text-center text-sm text-muted-foreground">
-            You're not on a team yet. Open an invite link from a teammate or
-            coach to join.
-          </p>
-        )}
+        {profile && !profile.member && <StartTeam />}
 
         {profile?.member && (
           <>
+            {team && (
+              <section className="flex flex-col gap-1.5">
+                <SectionLabel>Team name</SectionLabel>
+                <TeamNameField team={team} onSaved={setTeam} />
+              </section>
+            )}
+
             <section className="flex flex-col gap-1.5">
               <SectionLabel>Invite someone</SectionLabel>
               <div className="flex flex-col gap-3 rounded-2xl border border-black/8 bg-white p-3.5">
@@ -249,7 +341,7 @@ export function TeamSettingsPage() {
             )}
 
             <section className="flex flex-col gap-1.5">
-              <SectionLabel>On the team</SectionLabel>
+              <SectionLabel>{team?.name ? `On ${team.name}` : "On the team"}</SectionLabel>
               <ListCard>
                 {people
                   .slice()
