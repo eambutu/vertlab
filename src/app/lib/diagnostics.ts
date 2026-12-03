@@ -99,3 +99,41 @@ export async function sendDiagnostics() {
   if (error) throw error;
   return data.id as string;
 }
+
+const AUTO_REPORT_KEY = "vertlab.diagnostics.autoReportAt";
+const AUTO_REPORT_GAP_MS = 24 * 3600_000;
+
+/**
+ * Sends the recent diagnostics without asking, at most once a day per device,
+ * after a crash. Only for signed-in accounts; failures are ignored.
+ */
+export async function autoReport() {
+  if (!supabase) return;
+  try {
+    if (Date.now() - Number(localStorage.getItem(AUTO_REPORT_KEY) ?? 0) < AUTO_REPORT_GAP_MS) return;
+    const { data } = await supabase.auth.getSession();
+    if (!data.session) return;
+    localStorage.setItem(AUTO_REPORT_KEY, String(Date.now()));
+    logDiagnostic("app", "automatic report", {});
+    await sendDiagnostics();
+  } catch {
+    // Reporting must never cause another error.
+  }
+}
+
+/** Where in the compiled bundle an error came from, without its message. */
+export function errorLocation(error: unknown) {
+  const frame = (error as Error | undefined)?.stack?.match(/\/assets\/([\w-]+\.js):(\d+):(\d+)/);
+  return { bundle: frame?.[1], line: Number(frame?.[2]), column: Number(frame?.[3]) };
+}
+
+/** Logs uncaught errors and promise rejections, then sends one automatic report. */
+export function watchUncaughtErrors() {
+  const record = (kind: string, error: unknown) => {
+    logDiagnostic("app", kind, { name: (error as Error | undefined)?.name, ...errorLocation(error) }, "error");
+    // Only errors from our own bundle are worth a report; extensions throw too.
+    if (errorLocation(error).bundle) void autoReport();
+  };
+  window.addEventListener("error", (event) => record("uncaught error", event.error));
+  window.addEventListener("unhandledrejection", (event) => record("unhandled rejection", event.reason));
+}
