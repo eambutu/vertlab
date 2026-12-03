@@ -1,5 +1,5 @@
 import { Component, type ReactNode } from "react";
-import { logDiagnostic } from "../lib/diagnostics";
+import { autoReport, logDiagnostic } from "../lib/diagnostics";
 import { ErrorReport } from "./error-report";
 
 export class ScreenErrorBoundary extends Component<{ children: ReactNode }> {
@@ -18,6 +18,7 @@ export class ScreenErrorBoundary extends Component<{ children: ReactNode }> {
       page, clipId: page === "clip" ? id : undefined, name: error?.name,
       bundle: frame?.[1], line: Number(frame?.[2]), column: Number(frame?.[3]),
     }, "error");
+    void autoReport();
   }
 
   render() {
