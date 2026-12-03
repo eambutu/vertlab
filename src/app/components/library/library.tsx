@@ -4,6 +4,7 @@ import {
   BarChart3,
   MoreHorizontal,
   Plus,
+  Scissors,
   RotateCw,
   Settings,
   Share,
@@ -274,6 +275,7 @@ function ClipRow({
   }
   useEffect(() => cancelHold, []);
   const picker = useRef<HTMLInputElement>(null);
+  const navigate = useNavigate();
   const failed = clip.videoStatus === "failed";
   const hasLocalVideo = failed && store.hasLocalVideo(clip.id);
 
@@ -355,6 +357,13 @@ function ClipRow({
           )}
           <DropdownMenuItem className="h-11 rounded-lg px-2.5 text-sm font-medium" onSelect={onExercise}>
             <Tags className="size-[17px]" /> Change exercise…
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            className="h-11 rounded-lg px-2.5 text-sm font-medium"
+            disabled={failed}
+            onSelect={() => navigate(`/clip/${clip.id}/trim`)}
+          >
+            <Scissors className="size-[17px]" /> Trim video…
           </DropdownMenuItem>
           <DropdownMenuItem
             className="h-11 rounded-lg px-2.5 text-sm font-medium"

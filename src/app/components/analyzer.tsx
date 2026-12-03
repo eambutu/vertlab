@@ -7,6 +7,7 @@ import {
   MoreHorizontal,
   Settings,
   Pencil,
+  Scissors,
   Share,
   Sparkles,
   Star,
@@ -347,6 +348,12 @@ export function Analyzer({ clip, videoUrl: url, loadId }: AnalyzerProps) {
             <MoreHorizontal className="size-[18px]" />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-52 rounded-xl p-1.5">
+            <DropdownMenuItem
+              className="h-11 rounded-lg px-2.5 text-sm font-medium"
+              onSelect={() => navigate(`/clip/${clip.id}/trim`)}
+            >
+              <Scissors className="size-[17px]" /> Trim video…
+            </DropdownMenuItem>
             <DropdownMenuItem
               className="h-11 rounded-lg px-2.5 text-sm font-medium"
               disabled={!inShowcase && clip.videoStatus !== "ready"}
