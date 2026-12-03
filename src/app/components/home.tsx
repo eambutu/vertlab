@@ -4,6 +4,7 @@ import { Cloud, Settings, Timer } from "lucide-react";
 import { buttonVariants } from "./ui/button";
 import { cn } from "./ui/utils";
 import { Uploader, type UploaderProps } from "./uploader";
+import { FilmingGuide } from "./filming-guide";
 import { isCloudBacked } from "../lib/store";
 
 function Mark() {
@@ -97,6 +98,9 @@ export function Home(props: UploaderProps) {
       }
     >
       <Uploader {...props} />
+      <div className="mt-4 w-full">
+        <FilmingGuide defaultOpen />
+      </div>
     </HeroShell>
   );
 }

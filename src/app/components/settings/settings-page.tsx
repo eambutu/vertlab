@@ -38,6 +38,7 @@ import {
 import type { Clip, Share, WeightUnit } from "../../lib/store";
 import { ProfileCard } from "../team/team-settings";
 import { DeleteAccountRow } from "./delete-account";
+import { FilmingGuide } from "../filming-guide";
 
 function Row({ icon, label, children }: { icon: ReactNode; label: string; children?: ReactNode }) {
   return (
@@ -184,14 +185,15 @@ export function SettingsPage() {
           </ListCard>
         </section>
 
-        {signedInAccount && (
-          <section className="flex flex-col gap-1.5">
-            <SectionLabel>Help</SectionLabel>
+        <section className="flex flex-col gap-1.5">
+          <SectionLabel>Help</SectionLabel>
+          <FilmingGuide />
+          {signedInAccount && (
             <ListCard>
               <ErrorReportRow />
             </ListCard>
-          </section>
-        )}
+          )}
+        </section>
 
         {signedInAccount && (
           <ListCard>
