@@ -3,6 +3,7 @@ import { BrowserRouter, Route, Routes } from "react-router";
 import { Toaster } from "./components/ui/sonner";
 import { Library } from "./components/library/library";
 import { ClipPage } from "./components/clip-page";
+import { TrimPage } from "./components/trim/trim-page";
 import {
   SettingsPage,
   SharedLinksPage,
@@ -31,6 +32,7 @@ export default function App() {
           <Route path="/team/:id" element={<RequireAuth><TeamClipPage /></RequireAuth>} />
           <Route path="/join/:token" element={<JoinPage />} />
           <Route path="/clip/:id" element={<RequireAuth><ClipPage /></RequireAuth>} />
+          <Route path="/clip/:id/trim" element={<RequireAuth><TrimPage /></RequireAuth>} />
           <Route path="/showcase" element={<RequireAuth><ShowcasePage /></RequireAuth>} />
           <Route path="/standards" element={<RequireAuth><StandardsPage /></RequireAuth>} />
           <Route path="/settings" element={<RequireAuth><SettingsPage /></RequireAuth>} />

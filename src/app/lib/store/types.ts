@@ -142,6 +142,11 @@ export interface ClipStore {
   updateClip(id: string, patch: ClipPatch): Promise<void>;
   deleteClip(id: string): Promise<void>;
   /**
+   * Replaces the clip's video with the part from `start` to `end` (seconds)
+   * and moves its keyframes to match. The cut parts are gone for good.
+   */
+  trimClip(id: string, range: { start: number; end: number }, options?: CreateClipOptions): Promise<void>;
+  /**
    * Copies an analyzed clip, video included, into the showcase. The copy is
    * independent: deleting the original leaves it in place.
    */

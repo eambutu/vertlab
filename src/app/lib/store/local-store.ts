@@ -12,9 +12,11 @@ import type {
   SharedView,
   ShowcaseOptions,
   LastWeight,
+  CreateClipOptions,
 } from "./types";
 import { defaultExercise } from "../exercise-types";
 import { validateVideo } from "./upload";
+import { shiftKeyframes, trimVideo, type TrimRange } from "../trim";
 
 const DB_NAME = "vertlab";
 const DB_VERSION = 2;
@@ -211,6 +213,26 @@ export class LocalClipStore implements ClipStore {
       store.put(next);
     }
     await txDone(tx);
+    this.emit();
+  }
+
+  async trimClip(id: string, range: TrimRange, options?: CreateClipOptions) {
+    const db = await this.db();
+    const [clip, video] = await Promise.all([
+      this.getClip(id),
+      reqToPromise<Blob | undefined>(db.transaction("videos").objectStore("videos").get(id)),
+    ]);
+    if (!clip || !video) throw new Error("This clip's video isn't available.");
+    const file = await trimVideo(video, range, clip.title, options?.onProgress);
+    const tx = db.transaction(["clips", "videos"], "readwrite");
+    tx.objectStore("videos").put(file, id);
+    tx.objectStore("clips").put({
+      ...clip,
+      keyframes: shiftKeyframes(clip.keyframes, range.start),
+      duration: range.end - range.start,
+    });
+    await txDone(tx);
+    await clearPreviews(id).catch(() => {});
     this.emit();
   }
 

@@ -19,6 +19,7 @@ import { getAuth, subscribeAuth } from "../auth";
 import { changeJob, getJob, getJobVideo, listJobs, type ClipJob, type PendingVideo } from "./clip-outbox";
 import { clearPreviews } from "../frame-preview-cache";
 import { compressVideo } from "../compress";
+import { shiftKeyframes, trimVideo, type TrimRange } from "../trim";
 import { readRecent, saveRecent } from "./library-cache";
 import { recentLibraryStart } from "./library-dates";
 import { newLocalClip } from "./local-store";
@@ -710,6 +711,15 @@ export class SupabaseClipStore implements ClipStore {
     const current = await getJob(scope, id);
     if (!current || current.deletePaths || current.video?.id !== video?.id) return;
 
+    // A trimmed video goes to a new path; note the old one to remove once replaced.
+    let replaced: string | undefined;
+    if (video && !job.create) {
+      const before = await this.sb.from("clips").select("video_path")
+        .eq("id", id).eq("user_id", userId).abortSignal(signal).maybeSingle();
+      checkCloudError(before);
+      const old = before.data?.video_path as string | undefined;
+      if (old && old !== video.path) replaced = old;
+    }
     const patch = toColumns({ ...current.patch, ...(video ? { video_path: video.path } : {}) });
     const query = Object.keys(patch).length
       ? this.sb.from("clips").update(patch).eq("id", id).eq("user_id", userId).select(CLIP_COLUMNS)
@@ -717,6 +727,9 @@ export class SupabaseClipStore implements ClipStore {
     const result = await query.abortSignal(signal).maybeSingle();
     checkCloudError(result);
     if (!result.data && video) await this.removeVideos([video.path]);
+    // Left behind if this fails; the weekly orphan sweep removes it.
+    if (result.data && replaced) await this.removeVideos([replaced]).catch((error) =>
+      logUpload("old video not removed", describeUploadError(error), "warn"));
     signal.throwIfAborted();
     if (!await this.finishJob(current)) return; // A newer edit or deletion is pending.
     if (this.userId === userId) {
@@ -790,6 +803,46 @@ export class SupabaseClipStore implements ClipStore {
       patch: { ...current?.patch, ...changes },
       failed: current?.video ? current.failed : false,
     }));
+    this.changed(scope, true);
+  }
+
+  async trimClip(id: string, range: TrimRange, options?: CreateClipOptions) {
+    const userId = this.localUser();
+    const scope = this.scope(userId);
+    const [clip, job] = await Promise.all([this.getClip(id), getJob(scope, id).catch(() => undefined)]);
+    if (!clip || job?.deletePaths) throw new Error("This clip isn't in your library.");
+    // Cut from the copy on this device when there is one, else stream the cloud copy.
+    const local = job?.video ? await getJobVideo(scope, id, job.video.id) : undefined;
+    let source: Blob | string | undefined = local;
+    if (!source) {
+      if (!navigator.onLine) throw new Error("Connect to the internet to trim this clip.");
+      const lookup = await this.sb.from("clips").select("video_path")
+        .eq("id", id).eq("user_id", userId).maybeSingle();
+      checkCloudError(lookup);
+      const path = lookup.data?.video_path as string | undefined;
+      if (!path) throw new Error("Wait for the video to finish uploading, then try again.");
+      const signed = await this.sb.storage.from(BUCKET).createSignedUrl(path, SIGNED_URL_SECONDS);
+      if (signed.error) throw signed.error;
+      source = signed.data.signedUrl;
+    }
+    const file = await trimVideo(source, range, clip.title, options?.onProgress);
+    const contentType = validateVideo(file, true);
+    // A new path, so the old video keeps playing everywhere until the row points
+    // at the new one. The sync removes the old file after that.
+    const path = `${userId}/${id}/trim-${crypto.randomUUID().slice(0, 8)}.mp4`;
+    const changes = { keyframes: shiftKeyframes(clip.keyframes, range.start), duration: range.end - range.start };
+    const saved = await changeJob(scope, id, (current) => current?.deletePaths ? current : {
+      id, scope, clip, queuedAt: Date.now(), ...current,
+      revision: crypto.randomUUID(), failed: false, retryAt: undefined, consecutiveFailures: 0,
+      patch: { ...current?.patch, ...changes },
+      video: this.videoFor(userId, id, file, contentType, path),
+    }, file);
+    if (!saved || saved.deletePaths) throw new Error("This clip isn't in your library.");
+    this.cancelUpload(scope, id);
+    await clearPreviews(id).catch(() => {});
+    if (this.userId === userId) this.localVideoIds.add(id);
+    this.signedUrls.delete(id);
+    logUpload("trim saved on device", { clipId: id, bytes: file.size });
     this.changed(scope, true);
   }
 
