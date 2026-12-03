@@ -105,7 +105,16 @@ export async function compressVideo(
       return original;
     }
     if (onProgress) conversion.onProgress = (p) => onProgress(p);
-    timer = window.setTimeout(() => { void conversion.cancel(); }, TIME_LIMIT_MS);
+    // Count only time on screen: a phone pauses the page while the person is
+    // in another app, and coming back shouldn't throw the work away.
+    let visibleMs = 0;
+    let last = performance.now();
+    timer = window.setInterval(() => {
+      const now = performance.now();
+      if (document.visibilityState === "visible") visibleMs += Math.min(now - last, 2_000);
+      last = now;
+      if (visibleMs > TIME_LIMIT_MS) void conversion.cancel();
+    }, 1_000);
     await conversion.execute();
     const buffer = (output.target as InstanceType<typeof mb.BufferTarget>).buffer;
     if (!buffer || buffer.byteLength > file.size * MIN_SAVING) {
@@ -125,6 +134,6 @@ export async function compressVideo(
     }, "warn");
     return original;
   } finally {
-    window.clearTimeout(timer);
+    window.clearInterval(timer);
   }
 }

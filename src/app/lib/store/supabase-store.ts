@@ -19,6 +19,8 @@ import { getAuth, subscribeAuth } from "../auth";
 import { changeJob, getJob, getJobVideo, listJobs, type ClipJob, type PendingVideo } from "./clip-outbox";
 import { clearPreviews } from "../frame-preview-cache";
 import { prepareVideo } from "../compress";
+import { holdWakeLock } from "../wake-lock";
+import { backgroundUploadAvailable, startBackgroundUpload, stopBackgroundUploads } from "./background-upload";
 import { shiftKeyframes, trimVideo, type TrimRange } from "../trim";
 import { readRecent, saveRecent } from "./library-cache";
 import { recentLibraryStart } from "./library-dates";
@@ -37,10 +39,11 @@ const SIGNED_URL_SECONDS = 60 * 60;
 const RESUMABLE_THRESHOLD_BYTES = 6 * 1024 * 1024;
 const MAX_UPLOAD_FAILURES = 5;
 
-function afterSyncFailure(current: ClipJob, attempted: ClipJob, transient: boolean): ClipJob {
+function afterSyncFailure(current: ClipJob, attempted: ClipJob, transient: boolean, counts: boolean): ClipJob {
   const advanced = (current.video?.confirmedBytes ?? 0) > (attempted.video?.confirmedBytes ?? 0);
   const previous = advanced ? 0 : current.consecutiveFailures ?? 0;
-  const failures = navigator.onLine ? previous + 1 : previous;
+  // Being offline or switching apps mid-upload isn't a reason to give up on a video.
+  const failures = navigator.onLine && counts ? previous + 1 : previous;
   const failed = !transient || (!!current.video && failures >= MAX_UPLOAD_FAILURES);
   const delay = Math.min(60_000, 5_000 * 2 ** Math.max(0, Math.min(4, failures - 1)));
   return {
@@ -127,7 +130,10 @@ export class SupabaseClipStore implements ClipStore {
   private libraryLoaded = false;
   private libraryRequest?: Promise<void>;
   private libraryRevision = 0;
-  private activeUpload?: { id: string; scope: string; controller: AbortController };
+  private activeUpload?: { id: string; scope: string; controller: AbortController; videoId?: string };
+  /** Set on returning to the app, so waiting retries start right away. */
+  private retryNow = false;
+  private hiddenAt = -Infinity;
   private syncController?: AbortController;
   private syncTimer?: number;
   private syncRequested = false;
@@ -181,7 +187,14 @@ export class SupabaseClipStore implements ClipStore {
     window.addEventListener("offline", () => this.emit());
     window.addEventListener("pageshow", resume);
     document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "visible") resume();
+      if (document.visibilityState === "visible") {
+        this.retryNow = true;
+        resume();
+      } else {
+        this.hiddenAt = performance.now();
+        void this.handOffUpload().catch((error) =>
+          logUpload("background upload unavailable", describeUploadError(error), "warn"));
+      }
     });
     accountChanged();
   }
@@ -443,7 +456,8 @@ export class SupabaseClipStore implements ClipStore {
   async createClip(original: File, options?: CreateClipOptions): Promise<Clip> {
     validateVideo(original);
     // Compressing first also lets a video over the upload limit fit under it.
-    const file = await prepareVideo(original, options);
+    const release = holdWakeLock();
+    const file = await prepareVideo(original, options).finally(release);
     const contentType = validateVideo(file, true);
     await this.checkQuota(file);
     const userId = this.localUser();
@@ -590,60 +604,124 @@ export class SupabaseClipStore implements ClipStore {
 
   private async drain(userId: string, signal: AbortSignal) {
     const scope = this.scope(userId);
+    const retryNow = this.retryNow;
+    this.retryNow = false;
+    if (document.visibilityState === "visible") await this.reclaimBackgroundUploads(scope);
     // Give new work a turn before retrying a previously stalled file.
     const jobs = (await listJobs(scope)).sort((a, b) =>
       Number(!!a.retryAt) - Number(!!b.retryAt) || a.queuedAt - b.queuedAt);
     let nextRetry = Infinity;
-    for (const queued of jobs) {
-      if (signal.aborted || !navigator.onLine) break;
-      const job = await getJob(scope, queued.id);
-      if (!job || job.failed) continue;
-      if (job.retryAt && job.retryAt > Date.now()) {
-        nextRetry = Math.min(nextRetry, job.retryAt);
-        continue;
-      }
-      const controller = new AbortController();
-      const abort = () => controller.abort();
-      signal.addEventListener("abort", abort, { once: true });
-      try {
-        signal.throwIfAborted();
-        const videoId = job.video?.id;
-        if (videoId) {
-          this.activeUpload = { id: job.id, scope, controller };
-          const started = await changeJob(scope, job.id, current => current?.video?.id === videoId
-            ? { ...current, video: { ...current.video, uploading: true } } : current);
-          if (!started?.video || started.video.id !== videoId) continue;
-          this.notifyProgress(scope);
+    const release = jobs.some(job => job.video && !job.failed) ? holdWakeLock() : undefined;
+    try {
+      for (const queued of jobs) {
+        if (signal.aborted || !navigator.onLine) break;
+        const job = await getJob(scope, queued.id);
+        if (!job || job.failed) continue;
+        if (job.video?.background) continue; // The browser is sending it in the background.
+        if (job.retryAt && job.retryAt > Date.now() && !retryNow) {
+          nextRetry = Math.min(nextRetry, job.retryAt);
+          continue;
         }
-        await this.accessToken(userId);
-        controller.signal.throwIfAborted();
-        await this.syncJob(job, userId, controller.signal);
-      } catch (error) {
-        if (signal.aborted) return;
-        if (controller.signal.aborted) continue; // Deleted while this tab was sending.
-        const details = describeUploadError(error);
-        const transient = !navigator.onLine || shouldRetry(error, details.status);
-        const updated = await changeJob(scope, job.id, current => {
-          if (!current || current.video?.id !== job.video?.id ||
-              !!current.deletePaths !== !!job.deletePaths) return current;
-          if (!job.video && current.revision !== job.revision) return current;
-          return afterSyncFailure(current, job, transient);
-        });
-        if (updated?.retryAt) nextRetry = Math.min(nextRetry, updated.retryAt);
-        logUpload("sync failed", { clipId: job.id, retry: !!updated?.retryAt, ...details },
-          updated?.failed ? "error" : "warn");
-        if (updated?.failed) {
-          toast.error(job.video ? `Couldn't upload ${job.clip?.title ?? "video"}` : "Couldn't sync a clip", {
-            description: details.reason ?? "Your changes are still saved on this device.",
+        const controller = new AbortController();
+        const abort = () => controller.abort();
+        signal.addEventListener("abort", abort, { once: true });
+        const attemptStarted = performance.now();
+        try {
+          signal.throwIfAborted();
+          const videoId = job.video?.id;
+          if (videoId) {
+            this.activeUpload = { id: job.id, scope, controller, videoId };
+            const started = await changeJob(scope, job.id, current => current?.video?.id === videoId
+              ? { ...current, video: { ...current.video, uploading: true } } : current);
+            if (!started?.video || started.video.id !== videoId) continue;
+            this.notifyProgress(scope);
+          }
+          await this.accessToken(userId);
+          controller.signal.throwIfAborted();
+          await this.syncJob(job, userId, controller.signal);
+        } catch (error) {
+          if (signal.aborted) return;
+          if (controller.signal.aborted) continue; // Deleted, or handed to a background upload.
+          const details = describeUploadError(error);
+          const transient = !navigator.onLine || shouldRetry(error, details.status);
+          const counts = document.visibilityState === "visible" && this.hiddenAt < attemptStarted;
+          const updated = await changeJob(scope, job.id, current => {
+            if (!current || current.video?.id !== job.video?.id ||
+                !!current.deletePaths !== !!job.deletePaths) return current;
+            if (!job.video && current.revision !== job.revision) return current;
+            return afterSyncFailure(current, job, transient, counts);
           });
+          if (updated?.retryAt) nextRetry = Math.min(nextRetry, updated.retryAt);
+          logUpload("sync failed", { clipId: job.id, retry: !!updated?.retryAt, ...details },
+            updated?.failed ? "error" : "warn");
+          if (updated?.failed) {
+            toast.error(job.video ? `Couldn't upload ${job.clip?.title ?? "video"}` : "Couldn't sync a clip", {
+              description: details.reason ?? "Your changes are still saved on this device.",
+            });
+          }
+          this.notifyProgress(scope);
+        } finally {
+          signal.removeEventListener("abort", abort);
+          this.activeUpload = undefined;
         }
-        this.notifyProgress(scope);
-      } finally {
-        signal.removeEventListener("abort", abort);
-        this.activeUpload = undefined;
       }
+    } finally {
+      release?.();
     }
     if (Number.isFinite(nextRetry) && !signal.aborted) this.scheduleSync(Math.max(0, nextRetry - Date.now()));
+  }
+
+  /**
+   * On Android, hands the upload in progress to the service worker when the
+   * person leaves the app, so it keeps going in the background.
+   */
+  private async handOffUpload() {
+    const active = this.activeUpload;
+    const userId = this.userId;
+    if (!active?.videoId || !userId || !backgroundUploadAvailable(this.url)) return;
+    const job = await getJob(active.scope, active.id);
+    const video = job?.video;
+    if (!video || video.id !== active.videoId || video.transferred || video.missing || job.deletePaths) return;
+    const [file, accessToken] = await Promise.all([
+      getJobVideo(active.scope, active.id, video.id), this.accessToken(userId),
+    ]);
+    if (!file || document.visibilityState === "visible" || this.activeUpload !== active) return;
+    const lease = crypto.randomUUID();
+    const handed = await changeJob(active.scope, active.id, current =>
+      current?.video?.id === video.id && !current.video.transferred && !current.deletePaths
+        ? { ...current, video: { ...current.video, uploading: true, background: { lease } } }
+        : current);
+    if (handed?.video?.background?.lease !== lease) return;
+    active.controller.abort();
+    try {
+      await startBackgroundUpload({
+        scope: active.scope, clipId: active.id, lease, bucket: BUCKET, path: video.path, file,
+        contentType: video.contentType, anonKey: this.anonKey, accessToken,
+        title: handed.clip?.title ?? "video",
+      });
+      logUpload("background upload started", { clipId: active.id, bytes: file.size });
+    } catch (error) {
+      // Give the upload back to the page; it resumes from its last checkpoint.
+      await changeJob(active.scope, active.id, current => current?.video?.background?.lease === lease
+        ? { ...current, video: { ...current.video, background: undefined, uploading: false } } : current);
+      this.scheduleSync();
+      throw error;
+    }
+  }
+
+  /** Takes uploads back from the browser; tus resumes any unfinished one from the server's offset. */
+  private async reclaimBackgroundUploads(scope: string) {
+    const handed = (await listJobs(scope)).filter(job => job.video?.background);
+    if (!handed.length) return;
+    // Clear the leases first so a late success can't mark a video the page is sending again.
+    for (const job of handed) {
+      const latest = await changeJob(scope, job.id, current => current?.video?.background
+        ? { ...current, video: { ...current.video, background: undefined, uploading: false } } : current);
+      logUpload("background upload returned", {
+        clipId: job.id, bytes: latest?.video?.confirmedBytes ?? 0, transferred: !!latest?.video?.transferred,
+      });
+    }
+    await stopBackgroundUploads().catch(() => {});
   }
 
   private notifyProgress(scope: string) {
