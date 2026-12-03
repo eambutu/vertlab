@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { supabase } from "./supabase";
-import { getAuth, subscribeAuth } from "./auth";
+import { getAuth, subscribeAuth, takePendingInvite } from "./auth";
 import type { ClipSummary } from "./metrics";
 import type { SharedClip, ShowcaseKind } from "./store";
 
@@ -92,7 +92,13 @@ function syncProfile() {
     return;
   }
   setProfile(undefined);
-  void loadProfile(userId);
+  const invite = takePendingInvite();
+  if (invite && supabase) {
+    // Signed in with Google from an invite link: join, then load the profile.
+    void supabase.rpc("accept_invite", { p_token: invite }).then(() => loadProfile(userId), () => loadProfile(userId));
+  } else {
+    void loadProfile(userId);
+  }
 }
 
 if (supabase) {
