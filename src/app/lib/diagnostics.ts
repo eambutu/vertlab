@@ -21,6 +21,7 @@ const allowedNumbers = new Set([
   "bytes", "total", "percent", "pending", "files", "fileNumber", "added", "failed",
   "elapsedMs", "queueMs", "attempt", "status", "code", "readyState", "networkState",
   "duration", "width", "height", "frames", "line", "column",
+  "before", "after", "bitrate", "sourceBitrate", "fps", "count",
 ]);
 const allowedText: Record<string, RegExp> = {
   mode: /^(compare|custom|depth-jump|approach-jump|ten-five-rsi)$/,
@@ -40,7 +41,8 @@ const allowedText: Record<string, RegExp> = {
   code: /^(PGRST\d+|[A-Z0-9]{5})$/,
   type: /^(video\/[a-z0-9.+-]{1,48}|application\/octet-stream)$/i,
   contentType: /^video\/[a-z0-9.+-]{1,48}$/i,
-  failureKind: /^(empty file|format|file size|missing video|quota|authentication|permissions)$/,
+  failureKind: /^(empty file|format|file size|missing video|quota|storage limit|authentication|permissions)$/,
+  reason: /^[a-z0-9 .-]{1,40}$/,
 };
 
 let pending: DiagnosticEvent[] = [];
