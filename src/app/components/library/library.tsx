@@ -121,7 +121,23 @@ function useAddClips() {
         const details = { ...context, fileNumber: index + 1, bytes: file.size, type: file.type };
         logUpload("adding clip", details);
         try {
-          lastClip = await store.createClip(file);
+          const toastId = `prepare-${batchId}-${index}`;
+          let shown = -1;
+          try {
+            lastClip = await store.createClip(file, {
+              onProgress: (fraction) => {
+                const percent = Math.floor(fraction * 10) * 10;
+                if (percent === shown) return;
+                shown = percent;
+                toast.loading(`Compressing ${files.length > 1 ? `video ${index + 1} of ${files.length}` : "video"}… ${percent}%`, {
+                  id: toastId,
+                  description: "This makes uploads faster and saves space.",
+                });
+              },
+            });
+          } finally {
+            toast.dismiss(toastId);
+          }
           added += 1;
           logUpload("clip added", {
             ...details, clipId: lastClip.id, videoStatus: lastClip.videoStatus,

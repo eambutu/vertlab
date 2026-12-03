@@ -73,6 +73,11 @@ export type ClipPatch = {
   >
 >;
 
+export interface CreateClipOptions {
+  /** Progress of preparing the video (compression), from 0 to 1. */
+  onProgress?: (fraction: number) => void;
+}
+
 export interface StorageUsage {
   bytes: number;
   videos: number;
@@ -133,7 +138,7 @@ export interface ClipStore {
   lastWeight(mode: string, excludeId?: string): Promise<LastWeight | undefined>;
   listClips(): Promise<Clip[]>;
   getClip(id: string): Promise<Clip | undefined>;
-  createClip(file: File): Promise<Clip>;
+  createClip(file: File, options?: CreateClipOptions): Promise<Clip>;
   updateClip(id: string, patch: ClipPatch): Promise<void>;
   deleteClip(id: string): Promise<void>;
   /**
