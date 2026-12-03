@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Eye, EyeOff, Loader2, MailCheck } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "../ui/button";
@@ -9,10 +9,13 @@ import { HeroShell } from "../home";
 import {
   AuthError,
   resendConfirmation,
+  enabledProviders,
   signIn,
+  signInWithGoogle,
   signUp,
   takeLinkError,
 } from "../../lib/auth";
+import { Captcha, TURNSTILE_SITE_KEY } from "../../lib/captcha";
 import { acceptInvite } from "../../lib/team";
 
 type Mode = "sign-in" | "sign-up";
@@ -20,14 +23,15 @@ type Mode = "sign-in" | "sign-up";
 const CARD =
   "w-full min-w-0 rounded-[1.75rem] border border-black/8 bg-white/80 p-5 shadow-[0_20px_50px_-28px_rgba(24,24,27,0.45)] backdrop-blur-sm";
 
-function useResend(email: string) {
+function useResend(email: string, captchaToken?: string, onUsed?: () => void) {
   const [sending, setSending] = useState(false);
   return {
     sending,
     resend: async () => {
       setSending(true);
       try {
-        await resendConfirmation(email);
+        await resendConfirmation(email, captchaToken);
+        onUsed?.();
         toast.success("Confirmation email sent", { description: email });
       } catch (e) {
         toast.error(e instanceof Error ? e.message : "Couldn't send the email");
@@ -40,7 +44,9 @@ function useResend(email: string) {
 
 /** Shown after sign-up until the person opens the link in their email. */
 function CheckEmail({ email, onBack }: { email: string; onBack: () => void }) {
-  const { sending, resend } = useResend(email);
+  const [token, setToken] = useState<string>();
+  const [captchaReset, setCaptchaReset] = useState(0);
+  const { sending, resend } = useResend(email, token, () => setCaptchaReset((n) => n + 1));
   return (
     <div className={CARD}>
       <div className="flex flex-col items-center gap-3 py-2 text-center">
@@ -63,11 +69,12 @@ function CheckEmail({ email, onBack }: { email: string; onBack: () => void }) {
         >
           Back to sign in
         </Button>
-        <Button className="h-11 rounded-xl" disabled={sending} onClick={resend}>
+        <Button className="h-11 rounded-xl" disabled={sending || (!!TURNSTILE_SITE_KEY && token === undefined)} onClick={resend}>
           {sending && <Loader2 className="size-4 animate-spin" />}
           Resend email
         </Button>
       </div>
+      <Captcha onToken={setToken} resetKey={captchaReset} />
     </div>
   );
 }
@@ -89,7 +96,16 @@ export function SignInPage({ invite, banner }: {
     return linkError ? new AuthError(linkError, "unconfirmed") : null;
   });
   const [sentTo, setSentTo] = useState<string | null>(null);
-  const { sending, resend } = useResend(email.trim());
+  const [captchaToken, setCaptchaToken] = useState<string>();
+  const [captchaReset, setCaptchaReset] = useState(0);
+  const usedCaptcha = () => setCaptchaReset((n) => n + 1);
+  const { sending, resend } = useResend(email.trim(), captchaToken, usedCaptcha);
+  const [google, setGoogle] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    enabledProviders().then((p) => { if (alive) setGoogle(!!p.google); });
+    return () => { alive = false; };
+  }, []);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -97,11 +113,11 @@ export function SignInPage({ invite, banner }: {
     setError(null);
     try {
       if (mode === "sign-in") {
-        await signIn(email.trim(), password);
+        await signIn(email.trim(), password, captchaToken);
         if (invite) await acceptInvite(invite.token).catch(() => false);
         // The auth listener swaps this page for the library.
       } else {
-        await signUp(email.trim(), password, { displayName: name, inviteToken: invite?.token });
+        await signUp(email.trim(), password, { displayName: name, inviteToken: invite?.token, captchaToken });
         setSentTo(email.trim());
         setPassword("");
       }
@@ -110,6 +126,7 @@ export function SignInPage({ invite, banner }: {
         err instanceof AuthError ? err : new AuthError("Something went wrong. Try again."),
       );
     } finally {
+      usedCaptcha();
       setBusy(false);
     }
   }
@@ -243,16 +260,43 @@ export function SignInPage({ invite, banner }: {
           </div>
         )}
 
+        <Captcha onToken={setCaptchaToken} resetKey={captchaReset} />
+
         <Button
           type="submit"
           className="mt-5 h-11 w-full rounded-xl"
-          disabled={busy || !email.trim() || !password}
+          disabled={busy || !email.trim() || !password || (!!TURNSTILE_SITE_KEY && captchaToken === undefined)}
         >
           {busy && <Loader2 className="size-4 animate-spin" />}
           {mode === "sign-in"
             ? invite ? "Sign in and join" : "Sign in"
             : invite?.role === "coach" ? "Create coach account" : "Create account"}
         </Button>
+
+        {google && (
+          <>
+            <div className="my-4 flex items-center gap-3 text-xs text-muted-foreground">
+              <span className="h-px flex-1 bg-black/10" /> or <span className="h-px flex-1 bg-black/10" />
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              className="h-11 w-full rounded-xl border-black/15 bg-white"
+              onClick={async () => {
+                try {
+                  await signInWithGoogle(invite?.token);
+                } catch (err) {
+                  setError(err instanceof AuthError ? err : new AuthError("Couldn't open Google sign-in."));
+                }
+              }}
+            >
+              <svg aria-hidden viewBox="0 0 24 24" className="size-4">
+                <path fill="#EA4335" d="M12 10.2v3.9h5.5c-.2 1.3-1.6 3.9-5.5 3.9-3.3 0-6-2.7-6-6.1s2.7-6.1 6-6.1c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.8 3.3 14.6 2.3 12 2.3 6.6 2.3 2.3 6.6 2.3 12s4.3 9.7 9.7 9.7c5.6 0 9.3-3.9 9.3-9.5 0-.6-.1-1.1-.2-1.6H12z" />
+              </svg>
+              Continue with Google
+            </Button>
+          </>
+        )}
       </form>
     </HeroShell>
   );

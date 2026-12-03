@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { isAuthRetryableFetchError, type Session } from "@supabase/supabase-js";
-import { AUTH_STORAGE_KEY, supabase } from "./supabase";
+import { AUTH_STORAGE_KEY, SUPABASE_ANON_KEY, SUPABASE_URL, supabase } from "./supabase";
 
 export type AuthState =
   | { status: "loading" }
@@ -85,6 +85,8 @@ export function useAuth(): AuthState {
 /** Turns Supabase auth errors into copy for the sign-in page. */
 function friendly(message: string): string {
   const m = message.toLowerCase();
+  if (m.includes("captcha"))
+    return "The robot check didn't go through. Reload the page and try again.";
   if (m.includes("invalid login credentials"))
     return "That email and password don't match an account.";
   if (m.includes("email not confirmed"))
@@ -116,8 +118,8 @@ function client() {
   return supabase;
 }
 
-export async function signIn(email: string, password: string) {
-  const { error } = await client().auth.signInWithPassword({ email, password });
+export async function signIn(email: string, password: string, captchaToken?: string) {
+  const { error } = await client().auth.signInWithPassword({ email, password, options: { captchaToken: captchaToken || undefined } });
   if (error)
     throw new AuthError(
       friendly(error.message),
@@ -129,13 +131,14 @@ export async function signIn(email: string, password: string) {
 export async function signUp(
   email: string,
   password: string,
-  extra: { displayName?: string; inviteToken?: string } = {},
+  extra: { displayName?: string; inviteToken?: string; captchaToken?: string } = {},
 ) {
   const { data, error } = await client().auth.signUp({
     email,
     password,
     options: {
       emailRedirectTo: window.location.origin,
+      captchaToken: extra.captchaToken || undefined,
       // The database reads these when it makes the profile (see coach_showcase).
       data: {
         ...(extra.displayName?.trim() ? { display_name: extra.displayName.trim() } : {}),
@@ -150,13 +153,49 @@ export async function signUp(
     throw new AuthError(friendly("already registered"));
 }
 
-export async function resendConfirmation(email: string) {
+export async function resendConfirmation(email: string, captchaToken?: string) {
   const { error } = await client().auth.resend({
     type: "signup",
     email,
-    options: { emailRedirectTo: window.location.origin },
+    options: { emailRedirectTo: window.location.origin, captchaToken: captchaToken || undefined },
   });
   if (error) throw new AuthError(friendly(error.message));
+}
+
+const PENDING_INVITE_KEY = "vertlab.pendingInvite";
+
+/** Sign in with Google. An invite is redeemed after the redirect back. */
+export async function signInWithGoogle(inviteToken?: string) {
+  try {
+    if (inviteToken) sessionStorage.setItem(PENDING_INVITE_KEY, inviteToken);
+  } catch { /* storage unavailable */ }
+  const { error } = await client().auth.signInWithOAuth({
+    provider: "google",
+    options: { redirectTo: window.location.origin },
+  });
+  if (error) throw new AuthError(friendly(error.message));
+}
+
+/** An invite saved before an OAuth redirect, removed once read. */
+export function takePendingInvite(): string | undefined {
+  try {
+    const token = sessionStorage.getItem(PENDING_INVITE_KEY) ?? undefined;
+    sessionStorage.removeItem(PENDING_INVITE_KEY);
+    return token;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Which OAuth providers are turned on in Supabase, read from its public settings. */
+let providers: Promise<Record<string, boolean>> | undefined;
+export function enabledProviders(): Promise<Record<string, boolean>> {
+  if (!SUPABASE_URL || !SUPABASE_ANON_KEY) return Promise.resolve({});
+  providers ??= fetch(`${SUPABASE_URL}/auth/v1/settings`, { headers: { apikey: SUPABASE_ANON_KEY } })
+    .then((r) => (r.ok ? r.json() : {}))
+    .then((s: { external?: Record<string, boolean> }) => s.external ?? {})
+    .catch(() => ({}));
+  return providers;
 }
 
 export async function signOut() {
