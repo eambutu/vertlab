@@ -172,7 +172,10 @@ export class LocalClipStore implements ClipStore {
     );
   }
 
-  async createClip(file: File): Promise<Clip> {
+  async createClip(original: File, options?: CreateClipOptions): Promise<Clip> {
+    const file = options?.trim
+      ? await trimVideo(original, options.trim, original.name, options.onProgress).catch(() => original)
+      : original;
     const contentType = validateVideo(file);
     const db = await this.db();
     const clip = newLocalClip(file, "ready");

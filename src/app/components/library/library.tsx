@@ -37,6 +37,8 @@ import { ShareClipDrawer, ShareDayDrawer } from "../share/share-drawers";
 import { DeleteClipDialog } from "./delete-clip-dialog";
 import { ShowcaseDrawer } from "../showcase/showcase-drawer";
 import { STANDARDS } from "../../lib/standards";
+import { NewVideoTrimmer } from "../trim/trim-page";
+import type { TrimRange } from "../../lib/trim";
 import {
   ClipRowLink,
   ClipThumb,
@@ -100,12 +102,28 @@ function useAddClips() {
   const busy = useRef(false);
   const mounted = useRef(false);
   const [adding, setAdding] = useState(false);
+  const [picked, setPicked] = useState<{ file: File; url: string; choose: (choice: TrimRange | undefined | null) => void }>();
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
     };
   }, []);
+
+  /** Opens the trimmer for one picked video; Skip resolves undefined, Cancel null. */
+  function askTrim(file: File) {
+    return new Promise<TrimRange | undefined | null>((resolve) => {
+      const url = URL.createObjectURL(file);
+      setPicked({
+        file, url,
+        choose: (choice) => {
+          URL.revokeObjectURL(url);
+          setPicked(undefined);
+          resolve(choice);
+        },
+      });
+    });
+  }
 
   async function onFiles(files: File[]) {
     if (!files.length || busy.current) return;
@@ -117,6 +135,19 @@ function useAddClips() {
     let lastClip: Clip | undefined;
     logUpload("selection received", { ...context, files: files.length });
     try {
+      // One video: offer to trim it first. Several: add them whole, trim later from the menu.
+      let trim: TrimRange | undefined;
+      if (files.length === 1) {
+        const choice = await askTrim(files[0]);
+        if (choice === null) {
+          logUpload("selection cancelled", context);
+          return;
+        }
+        trim = choice;
+        logUpload(trim ? "trim chosen" : "trim skipped", {
+          ...context, duration: trim ? Math.round((trim.end - trim.start) * 1000) / 1000 : undefined,
+        });
+      }
       for (const [index, file] of files.entries()) {
         const started = performance.now();
         const details = { ...context, fileNumber: index + 1, bytes: file.size, type: file.type };
@@ -126,11 +157,13 @@ function useAddClips() {
           let shown = -1;
           try {
             lastClip = await store.createClip(file, {
+              trim,
               onProgress: (fraction) => {
                 const percent = Math.floor(fraction * 10) * 10;
                 if (percent === shown) return;
                 shown = percent;
-                toast.loading(`Compressing ${files.length > 1 ? `video ${index + 1} of ${files.length}` : "video"}… ${percent}%`, {
+                const verb = trim ? "Trimming and compressing" : "Compressing";
+                toast.loading(`${verb} ${files.length > 1 ? `video ${index + 1} of ${files.length}` : "video"}… ${percent}%`, {
                   id: toastId,
                   description: "This makes uploads faster and saves space.",
                 });
@@ -169,7 +202,10 @@ function useAddClips() {
     }
   }
 
-  return { onFiles, adding };
+  const trimmer = picked
+    ? <NewVideoTrimmer key={picked.url} file={picked.file} url={picked.url} onChoice={picked.choose} />
+    : null;
+  return { onFiles, adding, trimmer };
 }
 
 function groupByDay(clips: Clip[]) {
@@ -436,11 +472,14 @@ export function Library() {
   const [deleting, setDeleting] = useState<Clip | null>(null);
   const [showcasing, setShowcasing] = useState<Clip | null>(null);
   const showcase = useShowcase();
+  const { trimmer, ...addClips } = uploader;
+
+  if (trimmer) return trimmer;
 
   const retryButton = <button type="button" className="my-4 rounded-xl border bg-white px-4 py-3 text-sm" onClick={retry}>
     Couldn’t refresh your library · Retry
   </button>;
-  if (clips === undefined && failed) return <Page className="pt-6"><AddClipButton {...uploader} />{retryButton}</Page>;
+  if (clips === undefined && failed) return <Page className="pt-6"><AddClipButton {...addClips} />{retryButton}</Page>;
   if (clips === undefined) {
     return (
       <Page>
@@ -455,7 +494,7 @@ export function Library() {
 
   // First run: keep the original landing page as the empty state.
   // A showcase alone still needs the library page, which links to it.
-  if (clips.length === 0 && !feed?.olderDay && !failed && !showcase?.length) return <Home {...uploader} />;
+  if (clips.length === 0 && !feed?.olderDay && !failed && !showcase?.length) return <Home {...addClips} />;
 
   const today = localDay();
   const days = groupByDay(clips);
@@ -516,7 +555,7 @@ export function Library() {
                 )}
               </div>
             </div>
-            {day === today && <AddClipButton {...uploader} />}
+            {day === today && <AddClipButton {...addClips} />}
             {dayClips.length > 0 && (
               <ListCard>
                 {dayClips.map((c) => (

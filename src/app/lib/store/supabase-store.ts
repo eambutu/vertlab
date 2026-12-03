@@ -18,7 +18,7 @@ import type {
 import { getAuth, subscribeAuth } from "../auth";
 import { changeJob, getJob, getJobVideo, listJobs, type ClipJob, type PendingVideo } from "./clip-outbox";
 import { clearPreviews } from "../frame-preview-cache";
-import { compressVideo } from "../compress";
+import { prepareVideo } from "../compress";
 import { shiftKeyframes, trimVideo, type TrimRange } from "../trim";
 import { readRecent, saveRecent } from "./library-cache";
 import { recentLibraryStart } from "./library-dates";
@@ -443,7 +443,7 @@ export class SupabaseClipStore implements ClipStore {
   async createClip(original: File, options?: CreateClipOptions): Promise<Clip> {
     validateVideo(original);
     // Compressing first also lets a video over the upload limit fit under it.
-    const { file } = await compressVideo(original, options?.onProgress);
+    const file = await prepareVideo(original, options);
     const contentType = validateVideo(file, true);
     await this.checkQuota(file);
     const userId = this.localUser();

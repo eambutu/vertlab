@@ -9,7 +9,7 @@ import { useFrameThumbs } from "../viewer/use-frame-thumbs";
 import { store, useClip } from "../../lib/store";
 import type { Clip } from "../../lib/store";
 import { formatTimecode } from "../../lib/video-utils";
-import { MIN_TRIM_SECONDS, snapToFrame, trimLimits } from "../../lib/trim";
+import { MIN_TRIM_SECONDS, snapToFrame, trimLimits, type TrimRange } from "../../lib/trim";
 
 type End = "start" | "end";
 
@@ -17,7 +17,7 @@ type End = "start" | "end";
 const GRIP = 14;
 const STRIP_FRAMES = 10;
 
-const seconds = (t: number) => `${t.toFixed(1)} s`;
+export const seconds = (t: number) => `${t.toFixed(1)} s`;
 
 /** /clip/:id/trim — cut a saved clip down to the part with the jump. */
 export function TrimPage() {
@@ -65,24 +65,90 @@ export function TrimPage() {
       </Page>
     );
   }
-  return <Trimmer clip={clip} url={url} />;
+  return <SavedClipTrimmer clip={clip} url={url} />;
 }
 
-function Trimmer({ clip, url }: { clip: Clip; url: string }) {
+function SavedClipTrimmer({ clip, url }: { clip: Clip; url: string }) {
   const navigate = useNavigate();
+  const [saving, setSaving] = useState(false);
+  const back = `/clip/${clip.id}`;
+
+  async function save(range: TrimRange, kept: number) {
+    setSaving(true);
+    const toastId = `trim-${clip.id}`;
+    let shown = -1;
+    try {
+      await store.trimClip(clip.id, range, {
+        onProgress: (fraction) => {
+          const percent = Math.floor(fraction * 10) * 10;
+          if (percent === shown) return;
+          shown = percent;
+          toast.loading(`Trimming video… ${percent}%`, { id: toastId });
+        },
+      });
+      toast.success(`Trimmed to ${seconds(kept)}`, { id: toastId });
+      navigate(back, { replace: true });
+    } catch (error) {
+      toast.error("Couldn't trim this video", {
+        id: toastId,
+        description: (error as Error)?.message || "Try again in a moment.",
+      });
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Trimmer
+      url={url}
+      title={clip.title}
+      poster={clip.poster}
+      fps={clip.fps}
+      keyframes={clip.keyframes}
+      busy={saving}
+      onCancel={() => navigate(back)}
+      onDone={(range, kept) => void save(range, kept)}
+      doneLabel={(kept, changed) => saving ? "Trimming…" : changed ? `Save ${seconds(kept)} clip` : "Drag an end to trim"}
+      requireChange
+      footnote="The cut parts are deleted for good."
+    />
+  );
+}
+
+export interface TrimmerProps {
+  url: string;
+  title: string;
+  poster?: string;
+  fps?: number;
+  /** Times the trim must keep; empty for a video not analysed yet. */
+  keyframes?: number[];
+  busy?: boolean;
+  onCancel: () => void;
+  /** One tap to go on without trimming; shown at the top right when set. */
+  onSkip?: () => void;
+  onDone: (range: TrimRange, kept: number, changed: boolean) => void;
+  doneLabel: (kept: number, changed: boolean) => string;
+  /** Disable the main button until an end has moved. */
+  requireChange?: boolean;
+  footnote?: string;
+}
+
+/** Filmstrip trimmer with a live preview of whichever end is being dragged. */
+export function Trimmer({
+  url, title, poster, fps: knownFps, keyframes = [], busy = false,
+  onCancel, onSkip, onDone, doneLabel, requireChange, footnote,
+}: TrimmerProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const stripRef = useRef<HTMLDivElement>(null);
-  const fps = clip.fps ?? 30;
+  const fps = knownFps ?? 30;
+  const saving = busy;
+  const [aspect, setAspect] = useState(9 / 16);
   const [duration, setDuration] = useState(0);
   const [range, setRange] = useState({ start: 0, end: 0 });
   const [current, setCurrent] = useState(0);
   const [active, setActive] = useState<End | null>(null);
   const [dragging, setDragging] = useState<End | null>(null);
   const [playing, setPlaying] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const back = `/clip/${clip.id}`;
 
-  const keyframes = clip.keyframes;
   const limits = trimLimits(keyframes, duration);
   const kept = range.end - range.start;
   const changed = duration > 0 && (range.start > 0.0005 || range.end < duration - 0.0005);
@@ -195,64 +261,44 @@ function Trimmer({ clip, url }: { clip: Clip; url: string }) {
     setDragging(null);
   }
 
-  async function save() {
-    setSaving(true);
-    videoRef.current?.pause();
-    const toastId = `trim-${clip.id}`;
-    let shown = -1;
-    try {
-      await store.trimClip(clip.id, range, {
-        onProgress: (fraction) => {
-          const percent = Math.floor(fraction * 10) * 10;
-          if (percent === shown) return;
-          shown = percent;
-          toast.loading(`Trimming video… ${percent}%`, { id: toastId });
-        },
-      });
-      toast.success(`Trimmed to ${seconds(kept)}`, { id: toastId });
-      navigate(back, { replace: true });
-    } catch (error) {
-      toast.error("Couldn't trim this video", {
-        id: toastId,
-        description: (error as Error)?.message || "Try again in a moment.",
-      });
-      setSaving(false);
-    }
-  }
-
   const thumbTimes = duration
     ? Array.from({ length: STRIP_FRAMES }, (_, i) => Math.round(((i + 0.5) * duration / STRIP_FRAMES) * 1000) / 1000)
     : [];
   const thumbs = useFrameThumbs(url, thumbTimes);
   const pct = (t: number) => (duration ? (t / duration) * 100 : 0);
   const at = (t: number) => `calc(${GRIP}px + (100% - ${2 * GRIP}px) * ${pct(t) / 100})`;
-  const aspect = clip.width && clip.height ? clip.width / clip.height : 9 / 16;
   const shown = active === "start" ? range.start : active === "end" ? range.end : current;
 
   return (
     <div className="min-h-screen bg-[#f4f3ef]">
       <div className="mx-auto w-full max-w-lg space-y-4 px-4 pb-10 pt-3">
         <header className="flex items-center gap-1">
-          <Link
-            to={back}
+          <button
+            type="button"
+            onClick={onCancel}
             aria-label="Cancel"
             className={cn(buttonVariants({ variant: "ghost", size: "icon" }), "-ml-2 size-11 shrink-0 rounded-full")}
           >
             <ChevronLeft className="size-5" />
-          </Link>
+          </button>
           <div className="min-w-0 flex-1">
             <h1 className="truncate text-xl font-semibold">Trim video</h1>
             <p className="truncate text-sm text-muted-foreground">
-              {duration ? `Keeping ${seconds(kept)} of ${seconds(duration)}` : clip.title}
+              {duration ? `Keeping ${seconds(kept)} of ${seconds(duration)}` : title}
             </p>
           </div>
+          {onSkip && (
+            <Button variant="outline" disabled={saving} onClick={onSkip} className="h-10 rounded-full bg-white px-5 text-[15px]">
+              Skip
+            </Button>
+          )}
         </header>
 
         <div className="relative flex justify-center overflow-hidden rounded-2xl border border-border bg-black">
           <video
             ref={videoRef}
             src={url}
-            poster={clip.poster}
+            poster={poster}
             crossOrigin="anonymous"
             playsInline
             preload="auto"
@@ -260,7 +306,8 @@ function Trimmer({ clip, url }: { clip: Clip; url: string }) {
             className="max-h-[50vh] w-full bg-black object-contain"
             onClick={togglePlay}
             onLoadedMetadata={({ currentTarget: v }) => {
-              const d = Number.isFinite(v.duration) ? v.duration : clip.duration ?? 0;
+              const d = Number.isFinite(v.duration) ? v.duration : 0;
+              if (v.videoWidth && v.videoHeight) setAspect(v.videoWidth / v.videoHeight);
               setDuration(d);
               setRange({ start: 0, end: d });
             }}
@@ -371,11 +418,56 @@ function Trimmer({ clip, url }: { clip: Clip; url: string }) {
               : "Drag the ends to keep just the jump. Leave about a second before and after."}
         </p>
 
-        <Button className="h-12 w-full rounded-xl text-[15px]" disabled={!changed || saving} onClick={save}>
-          {saving ? <><Loader2 className="size-4 animate-spin" /> Trimming…</> : changed ? `Save ${seconds(kept)} clip` : "Drag an end to trim"}
+        <Button
+          className="h-12 w-full rounded-xl text-[15px]"
+          disabled={!duration || saving || (requireChange && !changed)}
+          onClick={() => {
+            videoRef.current?.pause();
+            onDone(range, kept, changed);
+          }}
+        >
+          {saving && <Loader2 className="size-4 animate-spin" />}
+          {doneLabel(kept, changed)}
         </Button>
-        <p className="text-center text-xs text-muted-foreground">The cut parts are deleted for good.</p>
+        {footnote && <p className="text-center text-xs text-muted-foreground">{footnote}</p>}
       </div>
     </div>
+  );
+}
+
+/** Shown right after picking one video, before it's compressed and uploaded. */
+export function NewVideoTrimmer({ file, url, onChoice }: {
+  file: File;
+  url: string;
+  /** A range to keep, undefined for the whole video, null to add nothing. */
+  onChoice: (choice: TrimRange | undefined | null) => void;
+}) {
+  const [fps, setFps] = useState<number>();
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      const mb = await import("mediabunny");
+      const input = new mb.Input({ source: new mb.BlobSource(file), formats: mb.ALL_FORMATS });
+      try {
+        const track = await input.getPrimaryVideoTrack();
+        const stats = await track?.computePacketStats(120);
+        if (alive && stats?.averagePacketRate) setFps(Math.round(stats.averagePacketRate));
+      } finally {
+        input.dispose();
+      }
+    })().catch(() => { /* Nudges fall back to 30 fps steps. */ });
+    return () => { alive = false; };
+  }, [file]);
+  return (
+    <Trimmer
+      url={url}
+      title={file.name}
+      fps={fps}
+      onCancel={() => onChoice(null)}
+      onSkip={() => onChoice(undefined)}
+      onDone={(range, _kept, changed) => onChoice(changed ? range : undefined)}
+      doneLabel={(kept, changed) => changed ? `Add ${seconds(kept)} clip` : "Add full video"}
+      footnote="Skip adds the whole video. The original stays on your device either way."
+    />
   );
 }
