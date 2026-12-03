@@ -11,6 +11,8 @@ export interface PendingVideo {
   uploading?: boolean;
   transferred?: boolean;
   missing?: boolean;
+  /** Set while the browser sends the video in the background (Android). */
+  background?: { lease: string };
 }
 
 export interface ClipJob {

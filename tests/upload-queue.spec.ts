@@ -180,3 +180,31 @@ test("a clip deleted on another device is discarded before resuming its video", 
     expect(api.events).not.toContain("linked first.mp4");
   } finally { await api.close(); }
 });
+
+async function setVisible(page: Page, visible: boolean) {
+  await page.evaluate((visible) => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => visible ? "visible" : "hidden" });
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => !visible });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, visible);
+}
+
+test("failures while the app is in the background don't use up retries, and coming back resumes at once", async ({ page, context }) => {
+  const api = await backend(context, "repeat");
+  try {
+    await page.clock.install();
+    await selectBatch(page);
+    await expect.poll(() => api.events.filter(x => x === "PATCH 0").length).toBe(1);
+    await expect(page.getByText(/Waiting to retry/)).toBeVisible();
+    await setVisible(page, false);
+    // Far more failures than the visible limit of five, each retried after the shortest wait.
+    for (let attempts = 2; attempts <= 8; attempts++) {
+      await page.clock.fastForward(5_001);
+      await expect.poll(() => api.events.filter(x => x === "PATCH 0").length).toBe(attempts);
+    }
+    await setVisible(page, true);
+    await expect.poll(() => api.events.filter(x => x === "PATCH 0").length).toBe(9);
+    await expect(page.getByText("Video didn't finish uploading")).toHaveCount(0);
+    await expect(page.getByText(/Waiting to retry/)).toBeVisible();
+  } finally { await api.close(); }
+});
