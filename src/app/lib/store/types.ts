@@ -76,6 +76,8 @@ export type ClipPatch = {
 export interface CreateClipOptions {
   /** Progress of preparing the video (compression), from 0 to 1. */
   onProgress?: (fraction: number) => void;
+  /** Keep only this part of the video, in seconds. */
+  trim?: { start: number; end: number };
 }
 
 export interface StorageUsage {

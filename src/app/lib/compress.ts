@@ -3,6 +3,7 @@
 // the long side at 1920 px, and falls back to the original file whenever the
 // browser can't do it, it fails, it's too slow, or it barely helps.
 import { logDiagnostic } from "./diagnostics";
+import { trimVideo, type TrimRange } from "./trim";
 
 /** Bits per pixel per frame: about 8 Mbps at 1080p60 and 4 Mbps at 1080p30. */
 const BITS_PER_PIXEL = 0.065;
@@ -26,9 +27,30 @@ export function canCompress() {
   return typeof window !== "undefined" && "VideoEncoder" in window && "VideoDecoder" in window;
 }
 
+/**
+ * Gets a picked video ready to upload: cut to `trim` when given, and
+ * compressed when that helps. Trimming happens in the same pass as
+ * compression; when compression is skipped the video is cut on its own, and
+ * if that fails too the whole video is used.
+ */
+export async function prepareVideo(
+  file: File,
+  options: { onProgress?: (fraction: number) => void; trim?: TrimRange } = {},
+): Promise<File> {
+  const { onProgress, trim } = options;
+  const result = await compressVideo(file, onProgress, trim);
+  if (!trim || result.compressed) return result.file;
+  try {
+    return await trimVideo(file, trim, file.name, onProgress);
+  } catch {
+    return file;
+  }
+}
+
 export async function compressVideo(
   file: File,
   onProgress?: (fraction: number) => void,
+  trim?: TrimRange,
 ): Promise<CompressResult> {
   const original = { file, compressed: false };
   if (!canCompress()) return original;
@@ -66,6 +88,7 @@ export async function compressVideo(
       input,
       output,
       tracks: "primary",
+      ...(trim ? { trim } : {}),
       video: {
         codec: "avc",
         bitrate,

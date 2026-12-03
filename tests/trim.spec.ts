@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type BrowserContext } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 
@@ -6,8 +6,10 @@ const user = "04f0a970-c335-4b39-9839-d323a74ec0c2";
 // 6 s at 30 fps, a key frame every second, a seconds counter on screen.
 const video = readFileSync(new URL("./fixtures/counter-30fps.mp4", import.meta.url));
 
-test("trimming a saved clip swaps its video and moves its keyframes with the cut", async ({ page, context }) => {
-  type Row = { id: string; title: string; video_path?: string; keyframes: number[]; fps?: number; duration?: number };
+type Row = { id: string; title: string; video_path?: string; keyframes: number[]; fps?: number; duration?: number };
+
+/** Mock REST and storage: rows in `clips`, uploaded files in `objects`, removals in `removed`. */
+async function backend(context: BrowserContext) {
   const clips = new Map<string, Row>();
   const objects = new Map<string, Buffer>();
   const removed: string[] = [];
@@ -69,9 +71,22 @@ test("trimming a saved clip swaps its video and moves its keyframes with the cut
     return res.writeHead(404).end();
   });
   await new Promise<void>(resolve => server.listen(5398, "127.0.0.1", resolve));
+  return {
+    clips, objects, removed,
+    close: async () => {
+      server.closeAllConnections();
+      await new Promise<void>(resolve => server.close(() => resolve()));
+    },
+  };
+}
+
+test("trimming a saved clip swaps its video and moves its keyframes with the cut", async ({ page, context }) => {
+  const { clips, objects, removed, close } = await backend(context);
   try {
     await page.goto("/");
     await page.locator('input[multiple]').first().setInputFiles([{ name: "jump.mp4", mimeType: "video/mp4", buffer: video }]);
+    // The trimmer opens first; one tap on Skip adds the whole video.
+    await page.getByRole("button", { name: "Skip" }).click();
     await expect.poll(() => [...clips.values()][0]?.video_path).toBeTruthy();
     const clip = [...clips.values()][0];
     const original = clip.video_path!;
@@ -101,8 +116,30 @@ test("trimming a saved clip swaps its video and moves its keyframes with the cut
     expect(clip.duration).toBeLessThan(1.9);
     expect(objects.get(clip.video_path!)!.length).toBeLessThan(objects.get(original)!.length);
     await expect.poll(() => removed).toEqual([original]);
-  } finally {
-    server.closeAllConnections();
-    await new Promise<void>(resolve => server.close(() => resolve()));
-  }
+  } finally { await close(); }
+});
+
+test("a picked video can be trimmed before it is uploaded", async ({ page, context }) => {
+  const { clips, objects, close } = await backend(context);
+  try {
+    await page.goto("/");
+    await page.locator('input[multiple]').first().setInputFiles([{ name: "jump.mp4", mimeType: "video/mp4", buffer: video }]);
+    await expect(page.getByRole("button", { name: "Add full video" })).toBeEnabled();
+    const end = page.getByRole("slider", { name: "End" });
+    const box = (await end.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x - 150, box.y + box.height / 2, { steps: 8 });
+    await page.mouse.up();
+    const kept = Number(await end.getAttribute("aria-valuenow"));
+    expect(kept).toBeLessThan(5);
+    // The video follows the end being dragged.
+    await expect.poll(() => page.evaluate(() => document.querySelector("video")!.currentTime)).toBeCloseTo(kept - 1 / 30, 1);
+    await page.getByRole("button", { name: `Add ${kept.toFixed(1)} s clip` }).click();
+    await expect.poll(() => [...clips.values()][0]?.video_path).toBeTruthy();
+    const uploaded = objects.get([...clips.values()][0].video_path!)!;
+    const mb = await import("mediabunny");
+    const input = new mb.Input({ source: new mb.BufferSource(uploaded), formats: mb.ALL_FORMATS });
+    expect(await input.computeDuration()).toBeCloseTo(kept, 1);
+  } finally { await close(); }
 });
