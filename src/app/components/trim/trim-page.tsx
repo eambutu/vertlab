@@ -309,10 +309,7 @@ function Trimmer({ clip, url }: { clip: Clip; url: string }) {
             style={{ right: GRIP, width: `calc((100% - ${2 * GRIP}px) * ${(100 - pct(range.end)) / 100})` }} />
           {/* Keyframes the trim must keep. */}
           {duration > 0 && keyframes.map((k, i) => (
-            <div key={i} className="pointer-events-none absolute -top-2 bottom-0 flex w-4 -translate-x-1/2 flex-col items-center" style={{ left: at(k) }}>
-              <span className="flex size-4 items-center justify-center rounded-full bg-orange-500 text-[10px] font-bold text-white">{i + 1}</span>
-              <span className="w-0.5 flex-1 bg-orange-500" />
-            </div>
+            <div key={i} className="pointer-events-none absolute inset-y-[6px] w-0.5 -translate-x-1/2 bg-orange-500" style={{ left: at(k) }} />
           ))}
           {/* Selection frame with a grip at each end. */}
           <div className="pointer-events-none absolute inset-y-0 rounded-[10px] border-y-[3px] border-zinc-900"
